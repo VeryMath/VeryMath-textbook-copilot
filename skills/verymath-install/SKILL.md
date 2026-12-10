@@ -3,6 +3,15 @@ name: verymath-install
 description: 从 GitHub 仓库或已有本地项目安装、配置并启动 VeryMath 智慧教材工作台，检查环境、配置内置课程 Skill 与模型服务；用于用户提供 VeryMath-textbook-copilot 链接并要求安装 Skill、部署工作台或启动本地课程助手。
 ---
 
+
+## Skill Version Check
+
+Before using this Skill for a research task, resolve this SKILL.md to its actual source file (follow installation symlinks). The shared checker is `../../scripts/check_skill_version.py` relative to this file's directory. Run it with Python 3.10+ and Git; use one absolute task-record directory outside the installed repository for the entire research task:
+
+    python "<absolute checker path>" --skill "<absolute SKILL.md path>" --task-dir "<absolute task record directory>"
+
+If `pinned=true`, use that version and keep it unchanged; repeat this check when reloading the Skill. For `update_available`, `different_version`, `local_ahead`, `stale`, or `locally_modified`, briefly show the upstream status and available change summary, then ask whether to keep the current version or update. Never overwrite local modifications or automatically update. After the user chooses the version, rerun with `--pin` and the same task directory. An approved update must be checked again from the updated checkout before pinning. For `unknown`, report the reason; if a local Git snapshot is available and the user chooses to proceed, pin it without claiming it is current. If the checker or Git checkout is unavailable, report that version verification is unavailable. On `task_version_changed`, stop using the changed Skill for the current task. Never delete or replace an existing task record to bypass this check.
+
 # 安装 VeryMath 智慧教材
 
 交付可访问的本机工作台，完成依赖安装、内置课程 Skill 配置和服务启动。默认只需按本说明完成部署即可；仅当用户明确要求把本 Skill 注册到个人 Skill 目录供以后复用时，才复制本 Skill，不要把注册当成部署的前提。

@@ -1,0 +1,17 @@
+{
+  "repository": "VeryMath/VeryMath-textbook-copilot",
+  "ref": "main",
+  "skills": {
+    "skills/explain/SKILL.md": "skills/explain",
+    "skills/knowledge-graph/SKILL.md": "skills/knowledge-graph",
+    "skills/mindmap/SKILL.md": "skills/mindmap",
+    "skills/quiz/SKILL.md": "skills/quiz",
+    "skills/textbook-parse/SKILL.md": "skills/textbook-parse",
+    "skills/textbook-to-ppt/SKILL.md": "skills/textbook-to-ppt",
+    "skills/verymath-install/SKILL.md": "skills/verymath-install"
+  },
+  "dependencies": {},
+  "readmes": [
+    "README.md"
+  ]
+}
