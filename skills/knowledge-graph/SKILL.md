@@ -3,6 +3,15 @@ name: knowledge-graph
 description: 从真实教材提炼概念及有正文依据的有向关系，生成 VeryMath 智慧教材可展示并回跳 PDF 页码的知识图谱；适用于当前节、当前章、全书或选文的概念联系分析。
 ---
 
+
+## Skill Version Check
+
+Before using this Skill for a research task, resolve this SKILL.md to its actual source file (follow installation symlinks). The shared checker is `../../scripts/check_skill_version.py` relative to this file's directory. Run it with Python 3.10+ and Git; use one absolute task-record directory outside the installed repository for the entire research task:
+
+    python "<absolute checker path>" --skill "<absolute SKILL.md path>" --task-dir "<absolute task record directory>"
+
+If `pinned=true`, use that version and keep it unchanged; repeat this check when reloading the Skill. For `update_available`, `different_version`, `local_ahead`, `stale`, or `locally_modified`, briefly show the upstream status and available change summary, then ask whether to keep the current version or update. Never overwrite local modifications or automatically update. After the user chooses the version, rerun with `--pin` and the same task directory. An approved update must be checked again from the updated checkout before pinning. For `unknown`, report the reason; if a local Git snapshot is available and the user chooses to proceed, pin it without claiming it is current. If the checker or Git checkout is unavailable, report that version verification is unavailable. On `task_version_changed`, stop using the changed Skill for the current task. Never delete or replace an existing task record to bypass this check.
+
 # 教材知识图谱
 
 在 VeryMath 智慧教材中生成或修改知识图谱时，围绕主教材的正文、章节结构和用户选定范围组织内容。禁止读取或参考课程上传的辅助资料，包括课程 `references/` 原文件、对应解析缓存及历史对话中的转述。本 Skill 自带的说明文档用于执行任务。

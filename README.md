@@ -5,6 +5,10 @@
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.13.0-green.svg)](https://nodejs.org)
 
+## Changelog
+
+- **2026-12-10** — 增加 Git Tree SHA 版本检查、本地修改保护、任务版本记录及 CI 验证。
+
 ## 特性
 
 - **个人部署**：本地 HTTP 服务 + 浏览器界面，教材和课程记录保存在本机；使用远程模型服务时，本轮所需的教材片段、图片及对话上下文会发送到所选服务。
@@ -180,3 +184,8 @@ Copilot 的“操作范围”适用于所有课程工具。处理连续多页时
 ## 许可
 
 本项目采用 [Apache License 2.0](LICENSE) 许可。
+
+
+## Skill 版本维护
+
+Git 源码安装可以使用 `scripts/check_skill_version.py`（Python 3.10+ 与 Git），传入 `--skill` 指定的绝对 SKILL.md 路径和 `--task-dir` 指定的任务记录目录（位于安装仓库之外）。检查仅获取 Git 对象，用户批准后才更新，任务期间固定版本。独立复制的 Skill、桌面应用中没有 Git 历史的内置资源无法确认来源版本，应报告版本未知，不自动下载或替换应用资源。修改 Skill 时在根 README 增加日期和一句说明，CI 检查覆盖情况及更新记录。
