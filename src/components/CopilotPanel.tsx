@@ -82,6 +82,7 @@ export default function CopilotPanel(props: Props) {
     if (!prompt.trim() || busy || scopeError) return;
     props.onSend(activeSkill, prompt.trim(), currentScope, activeSkill === 'knowledge-graph' ? knowledgeGraphDetail : undefined, activeSkill === 'slides' ? templateId || undefined : undefined, currentScope === 'range' ? pageRange : undefined);
     setPrompt('');
+    setActiveSkill('chat');
     setToolsOpen(false);
   }
 

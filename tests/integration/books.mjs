@@ -39,6 +39,23 @@ test('两本教材的读页流程', async t => {
   t.after(() => rm(home, {recursive:true}));
   const native = await importBook('Machine-Learning-Systems-Vol1');
   const scan = await importBook('textbook');
+  await t.test('中止任务按问答对移出历史，问候和资料任务走各自的流程', async () => {
+    const { historyForRequest, answerMode } = await import('../../shared/conversation.mjs');
+    const dir = join(scan.path, 'conversations');
+    const sessions = await Promise.all((await readdir(dir)).filter(f=>f.endsWith('.json')).map(async file =>
+      JSON.parse(await readFile(join(dir,file)))));
+    const material = sessions.find(s=>s.messages.some(m=>m.content.includes('四份')));
+    assert(material);
+    assert.deepEqual(historyForRequest(material.messages.slice(0,2)),[]);
+    assert.equal(answerMode({skillId:'chat',scope:'page',prompt:material.messages[0].content}),'agent');
+    const explanation = sessions.find(s => s.messages[0].skillId === 'explain' && s.messages.length === 4);
+    assert(explanation);
+    const kept = historyForRequest(explanation.messages);
+    assert.equal(kept.length,2);
+    assert.equal(kept[1].content,explanation.messages[1].content);
+    assert.equal(answerMode({skillId:'explain',scope:'page',prompt:explanation.messages[0].content}),'answer');
+    assert.equal(answerMode({skillId:'explain',scope:'page',prompt:explanation.messages[2].content}),'greeting');
+  });
   const launched = [];
   const record = ({process}) => launched.push(process);
   jobs.subscribe(record);

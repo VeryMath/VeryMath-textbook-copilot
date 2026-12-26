@@ -101,7 +101,7 @@ export async function readTextbookPages(context, params, signal = new AbortContr
         let text = item.text;
         let origin = 'text';
         if (!text.trim() && images === 'none') {
-          context.onProgress?.(`正在识别 PDF 第 ${page} 页的文字…`);
+          await context.onProgress?.(`正在识别 PDF 第 ${page} 页的文字…`);
           language ??= await ocrLanguage(signal, env);
           const dir = resolve(out, 'ocr-' + page);
           const rendered = await extract(pdf, dir, page, page, 'pages', signal);

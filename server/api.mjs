@@ -11,6 +11,8 @@ import { pageRangeError } from '../shared/page-range.mjs';
 import { slideTemplates } from './slide-templates.mjs';
 import { requireContentType } from './http-security.mjs';
 import { checkForUpdate } from '../shared/release-updates.mjs';
+import { selectMode } from './answer.mjs';
+import { historyForRequest } from '../shared/conversation.mjs';
 
 const pdfAssetsRoot = fileURLToPath(new URL('../node_modules/pdfjs-dist/', import.meta.url));
 const { version: currentVersion } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -113,8 +115,11 @@ async function writeEvent(res, event, signal) {
 }
 
 async function runAgent(req, res, request, status) {
+  const mode = selectMode(request, status);
+  request.history = historyForRequest(request.history, request.referenceIds);
   const skills = status.skills.filter(item => item.configured).map(({ configured, ...item }) => item);
   const paths = await getCoursePaths(request.book.id);
+  if (paths.totalPages && request.page > paths.totalPages) throw new HttpError(400, '请求页超出教材范围。');
   if (request.scope === 'range') {
     const error = pageRangeError(request.pageRange, paths.totalPages);
     if (error) throw new HttpError(400, error);
@@ -137,11 +142,12 @@ async function runAgent(req, res, request, status) {
     res.flushHeaders();
     await writeEvent(res, { type: 'progress', message: request.scope === 'range'
       ? `正在准备教材 PDF 第 ${request.pageRange.start}–${request.pageRange.end} 页的任务…` : '正在准备课程资料…' }, controller.signal);
-    saveGeneratedArtifact = await createGeneratedArtifactSaver(request.book.id, request);
+    if (mode === 'agent') saveGeneratedArtifact = await createGeneratedArtifactSaver(request.book.id, request);
     controller.signal.throwIfAborted();
     for await (const rawEvent of codingAgent(request, {
-      signal: controller.signal, ...paths, skills, status,
-      ...saveGeneratedArtifact.knowledgeGraphContext,
+      signal: controller.signal, ...paths, skills, status, mode,
+      onProgress: message => writeEvent(res, { type: 'progress', message }, controller.signal),
+      ...saveGeneratedArtifact?.knowledgeGraphContext,
       outputUrl: (filename) => outputUrl(request.book.id, filename),
     })) {
       let event = rawEvent;

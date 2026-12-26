@@ -8,6 +8,7 @@ import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all';
 import { ModelRuntime, createAgentSession, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
 import { getStorageInfo, saveAgentSettings, resolveCourseFile, getCourseReferences, getState } from './course-store.mjs';
 import { getLatexEnvironment } from './latex-environment.mjs';
+import { selectMode, streamAnswer } from './answer.mjs';
 import { slideTemplates, slideTemplateDirectory, selectSlideTemplate } from './slide-templates.mjs';
 import { createPiTools, createCourseResourceLoader } from './pi-tools.mjs';
 import { tutoringSkills } from './skills/tutoring.mjs';
@@ -304,6 +305,16 @@ export async function* runPiAgent(request, context) {
   try {
     const status = context.status ?? await getPiAgentStatus();
     if (!status.connected) fail(503, status.message);
+    context.signal?.throwIfAborted();
+    const model = status.config.model ? modelRuntime.getModel(status.config.provider, status.config.model)
+      : (await modelRuntime.getAvailable()).find(m => m.provider === status.config.provider);
+    if (!model) fail(503, '没有找到所选模型，请检查模型名称及服务地址。');
+    await requireModelCredential(model);
+    const mode = context.mode ?? selectMode(request, status);
+    if (mode !== 'agent') {
+      yield* streamAnswer(request, { ...context, mode, signal: context.signal ?? new AbortController().signal }, modelRuntime, model);
+      return;
+    }
 
     const resultId = randomUUID();
     const resultName = `pending-${resultId}.json`;
@@ -383,10 +394,6 @@ ${JSON.stringify({ chapter: request.chapter, totalPages: context.totalPages, pag
     yield { type: 'progress', message: `已连接 ${status.name}，正在阅读课程上下文…` };
     if (template) yield { type: 'progress', message: `${templateTitle}。正在准备课件内容与源码。` };
 
-    const model = modelRuntime.getModel(status.config.provider, status.config.model) || (await modelRuntime.getAvailable()).find(m => m.provider === status.config.provider);
-    if (!model) fail(503, '没有找到可用的模型，请检查 API Key 配置。');
-    await requireModelCredential(model);
-
     const skillFiles = skills
       .filter(s => s.path)
       .map(s => ({ name: s.title, description: s.description, filePath: s.path, baseDir: resolve(s.path, '..'), source: 'custom' }));
@@ -413,7 +420,7 @@ ${JSON.stringify({ chapter: request.chapter, totalPages: context.totalPages, pag
     let hasText = false;
 
     const unsubscribe = session.subscribe((event) => {
-      console.error(`[pi-agent] event: ${event.type}` + (event.assistantMessageEvent ? `.${event.assistantMessageEvent.type}` : ''));
+      if (event.type === 'turn_start') context.trace?.turn();
       if (event.type === 'message_update' && event.assistantMessageEvent?.type === 'text_delta') {
         hasText = true;
         eventQueue.push({ type: 'text', content: event.assistantMessageEvent.delta });

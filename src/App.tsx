@@ -5,6 +5,7 @@ import { getAgentStatus, runSkill, skillsFromStatus, type AgentStatus } from './
 import { editMindmapNode, getConversation, listConversations, saveBookMetadata, savePageText, uploadBook } from './lib/storage';
 import { useCourseWorkspace } from './lib/useCourseWorkspace';
 import { pageRangeError } from '../shared/page-range.mjs';
+import { historyForRequest } from '../shared/conversation.mjs';
 import { getReadingScope } from './lib/reading-scope';
 import type { SetStateAction } from 'react';
 import TextbookReader from './components/TextbookReader';
@@ -42,7 +43,7 @@ export default function App() {
   const [agentStatus, setAgentStatus] = useState<AgentStatus | null>(null);
   const [moving, setMoving] = useState(false);
   const [skills, setSkills] = useState<SkillInfo[]>([]);
-  const [pageText, setPageText] = useState('');
+  const [pageContent, setPageContent] = useState<{ bookId: string; page: number; text: string }>();
   const [pageNavigationId, setPageNavigationId] = useState(0);
   const activeReading = useRef({ bookId: book?.id, page });
   activeReading.current = { bookId: book?.id, page };
@@ -91,7 +92,7 @@ export default function App() {
     return () => { abort.abort(); controller.current?.abort(); };
   }, []);
   useEffect(() => {
-    setSelectedReferences([]); setOpenTabs([]); setActiveTab('textbook'); setContextArtifactId(null); setSelectedText(''); setSelectionPages(null); setPageText(''); setQuery('');
+    setSelectedReferences([]); setOpenTabs([]); setActiveTab('textbook'); setContextArtifactId(null); setSelectedText(''); setSelectionPages(null); setPageContent(undefined); setQuery('');
     setCollapsed(new Set(book?.chapters.filter(item => item.level === 0).slice(1).map(item => item.id) || []));
   }, [book?.id]);
   useEffect(() => { if (!toast) return; const timer=setTimeout(()=>setToast(''),5000); return ()=>clearTimeout(timer); }, [toast]);
@@ -136,7 +137,7 @@ export default function App() {
   }, [book?.id, setBook, setCourses]);
   const textReady = useCallback((bookId: string, pageNumber: number, text: string) => {
     if (activeReading.current.bookId !== bookId) return;
-    if (activeReading.current.page === pageNumber) setPageText(text);
+    if (activeReading.current.page === pageNumber) setPageContent({ bookId, page: pageNumber, text });
     if (text) void savePageText(bookId, pageNumber, text).catch(error => setToast(error.message));
   }, []);
   const visiblePageChanged = useCallback((bookId: string, next: number) => {
@@ -210,7 +211,7 @@ export default function App() {
     const quotePages = selectedText ? selectionPages : null;
     const quotedPages = scope === 'selection' ? quotePages : null;
     const requestPage = scope === 'none' ? 1 : scope === 'range' ? pageRange!.start : artifactOverride?.source?.page ?? quotedPages?.start ?? page;
-    const readingScope = getReadingScope(book.chapters, requestPage);
+    const readingScope = getReadingScope(book.chapters, requestPage, book.totalPages);
     const requestChapter = scope === 'none' ? undefined : scope === 'section' ? readingScope.section
       : scope === 'chapter' ? readingScope.chapter
       : book.chapters.filter(item => item.page <= requestPage).at(-1);
@@ -218,13 +219,24 @@ export default function App() {
     const requestedArtifact = artifactOverride ?? contextArtifact;
     const textbookTask = ['slides', 'mindmap', 'knowledge-graph', 'video'].some(kind => kind === skillId || kind === requestedArtifact?.kind);
     const references = textbookTask ? [] : selectedReferences;
+    const referenceIds = references.map(item => item.id);
+    const pageText = scope !== 'none' && scope !== 'selection' && pageContent?.bookId === book.id
+      && pageContent.page === requestPage ? pageContent.text : '';
     const abort=new AbortController(); controller.current=abort; setBusy(true);
     setMobileView('copilot');
     const userId=crypto.randomUUID(), assistantId=crypto.randomUUID();
     const submittedPrompt = scope === 'range' ? `【教材 PDF 第 ${pageRange!.start}–${pageRange!.end} 页】\n${prompt}` : prompt;
-    setMessages(current=>[...current,{id:userId,role:'user',content:submittedPrompt,skillId,references:references.map(({id,title,url})=>({id,title,url}))},{id:assistantId,role:'assistant',content:'',skillId,status:'running',startedAt:Date.now(),progress:'请求已发送，正在准备课程任务…'}]);
+    setMessages(current=>[...current,{id:userId,role:'user',content:submittedPrompt,skillId,scope,page:requestPage,pageRange,
+      references:references.map(({id,title,url})=>({id,title,url}))},{id:assistantId,role:'assistant',content:'',skillId,status:'running',startedAt:Date.now(),progress:'请求已发送，正在准备课程任务…'}]);
     try {
-      await runSkill({skillId,referenceIds:references.map(item=>item.id),...(skillId==='slides' && templateId ? {templateId} : {}),book:{id:book.id,title:book.title,filename:book.filename,totalPages:book.totalPages,local:book.local},chapter:requestChapter,page:requestPage,scope,...(scope==='range'?{pageRange}:{}),...(skillId==='knowledge-graph'?{knowledgeGraphDetail:knowledgeGraphDetail||'overview'}:{}),selectedText:!artifactOverride && scope==='selection'?quote:'',pageText:scope!=='none' && requestPage===page?pageText:'',prompt,artifact:requestedArtifact,history:messages.filter(message=>message.status!=='error' && message.status!=='stopped').map(({role,content})=>({role,content}))},event=>{
+      await runSkill({
+        skillId, referenceIds, ...(skillId==='slides' && templateId ? {templateId} : {}),
+        book:{id:book.id,title:book.title,filename:book.filename,totalPages:book.totalPages,local:book.local},
+        chapter:requestChapter, page:requestPage, scope, ...(scope==='range'?{pageRange}:{}),
+        ...(skillId==='knowledge-graph'?{knowledgeGraphDetail:knowledgeGraphDetail||'overview'}:{}),
+        selectedText:!artifactOverride && scope==='selection'?quote:'', pageText, prompt, artifact:requestedArtifact,
+        history:historyForRequest(messages, referenceIds),
+      },event=>{
         if(abort.signal.aborted || controller.current!==abort) return;
         if(event.type==='artifact') {
           const artifact=event.artifact;
@@ -323,7 +335,7 @@ export default function App() {
         </> : <div className="boot-state">{bootError ? <><BookOpen size={36}/><h2>先打开一本教材</h2><p>{bootError}</p><button className="primary-button" onClick={()=>fileInput.current?.click()}><Upload size={16}/>导入 PDF</button></> : <><LoaderCircle className="spin" size={28}/><p>正在准备你的课程空间…</p></>}</div>}
       </main>
 
-      {book && <CopilotPanel references={selectedReferences} referenceQuestionId={referenceQuestionId} onRemoveReference={id=>setSelectedReferences(current=>current.filter(item=>item.id!==id))} book={book} page={page} chapter={chapter} selectedText={selectedText} onClearSelection={clearSelection} onShowTextbook={()=>{setActiveTab('textbook');setMobileView('reader');}} contextArtifact={contextArtifact} onClearArtifact={()=>setContextArtifactId(null)} skills={skills} messages={messages} busy={busy || workspace.switching || moving} running={agentBusy} onSend={(id,prompt,scope,detail,template,range)=>void sendSkill(id,prompt,scope,detail,template,undefined,range)} onStop={stopTask} onReset={()=>void newConversation()} onHistory={()=>void openHistory()} onArtifact={openArtifact} onSettings={()=>setShowSettings(true)}/>}
+      {book && <CopilotPanel key={reading.conversationId} references={selectedReferences} referenceQuestionId={referenceQuestionId} onRemoveReference={id=>setSelectedReferences(current=>current.filter(item=>item.id!==id))} book={book} page={page} chapter={chapter} selectedText={selectedText} onClearSelection={clearSelection} onShowTextbook={()=>{setActiveTab('textbook');setMobileView('reader');}} contextArtifact={contextArtifact} onClearArtifact={()=>setContextArtifactId(null)} skills={skills} messages={messages} busy={busy || workspace.switching || moving} running={agentBusy} onSend={(id,prompt,scope,detail,template,range)=>void sendSkill(id,prompt,scope,detail,template,undefined,range)} onStop={stopTask} onReset={()=>void newConversation()} onHistory={()=>void openHistory()} onArtifact={openArtifact} onSettings={()=>setShowSettings(true)}/>}
     </div>
 
     <dialog className="settings-dialog" ref={settingsDialog} onCancel={()=>setShowSettings(false)} onClick={event=>{if(event.target===event.currentTarget)setShowSettings(false);}}>

@@ -166,6 +166,9 @@ export interface Message {
   content: string;
   references?: Pick<CourseReference, 'id' | 'title' | 'url'>[];
   skillId?: SkillId;
+  scope?: Scope;
+  page?: number;
+  pageRange?: PageRange;
   startedAt?: number;
   status?: 'running' | 'done' | 'error' | 'stopped';
   progress?: string;
