@@ -341,7 +341,13 @@ export default function App() {
 
       <main id="course-reading" className="reading-panel">
         {book ? <>
-          <div className={`reader-mount ${activeTab==='textbook'?'':'hidden'}`}><TextbookReader book={book} page={page} navigationId={pageNavigationId} onPageChange={goToPage} onVisiblePageChange={visiblePageChanged} onDocumentReady={documentReady} onTextChange={textReady} onSelectionChange={selectionReady} bookmarked={bookmarks.includes(page)} onToggleBookmark={()=>{setBookmarks(current=>current.includes(page)?current.filter(number=>number!==page):[...current,page]);setToast(bookmarks.includes(page)?'已移除书签。':`已收藏第 ${page} 页。`);}}/></div>
+          <div className={`reader-mount ${activeTab==='textbook'?'':'hidden'}`}><TextbookReader book={book} agentBusy={agentBusy}
+            page={page} navigationId={pageNavigationId} onPageChange={goToPage} onVisiblePageChange={visiblePageChanged}
+            onDocumentReady={documentReady} onTextChange={textReady} onSelectionChange={selectionReady}
+            bookmarked={bookmarks.includes(page)} onToggleBookmark={()=>{
+              setBookmarks(current=>current.includes(page)?current.filter(number=>number!==page):[...current,page]);
+              setToast(bookmarks.includes(page)?'已移除书签。':`已收藏第 ${page} 页。`);
+            }}/></div>
           <div className={`reader-mount ${activeTab==='references'?'':'hidden'}`}><CourseReferences key={book.id} book={book} busy={agentBusy || workspace.switching || moving || importing} onWorkingChange={setReferencesWorking} selected={selectedReferences} onSelect={setSelectedReferences} onAsk={()=>{setContextArtifactId(null);clearSelection();setReferenceQuestionId(value=>value+1);setMobileView('copilot');}}/></div>
           {(['materials','mindmaps','knowledge-graphs','quizzes','slides'] as ReaderSection[]).includes(activeTab as ReaderSection) && <MaterialsLibrary artifacts={artifacts} kind={sectionKind(activeTab as ReaderSection)} excludeKinds={activeTab==='materials'?Object.values(sectionKinds):undefined} book={book} onOpen={openArtifact}/>}
           {activeArtifact && <ArtifactViewer key={activeArtifact.id} artifact={activeArtifact} onPage={goToPage} book={book} onQuizAction={busy || workspace.switching || moving ? undefined : (question, answer, action) => {

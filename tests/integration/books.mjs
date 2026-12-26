@@ -91,6 +91,17 @@ test('两本教材的读页流程', async t => {
     assert.equal((await read(135,135))[0].text,first.text);
     assert.equal(launched.length,before);
   });
+  await t.test('预览已识别文字保留来源，查看未处理页面不会启动 OCR', async () => {
+    const { cachedPage } = await import('../../server/textbook-pages.mjs');
+    const before = launched.length;
+    const legacy = await cachedPage(scan,134);
+    assert.equal(legacy.source,'ocr');
+    assert.match(legacy.text,/支持向量机/);
+    assert.equal((await cachedPage(scan,135)).source,'ocr');
+    assert.equal((await cachedPage(scan,136)).source,'unread');
+    await assert.rejects(cachedPage(scan,488),{status:400});
+    assert.equal(launched.length,before);
+  });
   await t.test('阅读器空文本不能覆盖已有正文', async () => {
     const original = await readFile(join(native.path,'textbook/pages/46.txt'),'utf8');
     await store.savePage(native.book.id,46,original);

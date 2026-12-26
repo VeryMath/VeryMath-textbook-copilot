@@ -101,6 +101,11 @@ export async function savePageText(courseId: string, page: number, text: string)
   await request(`${coursePath(courseId)}/pages/${page}`, { method: 'PUT', ...jsonBody({ text }) });
 }
 
+export type CachedPage = {page:number; source:'text'|'ocr'|'structured'|'legacy'|'unread'; text:string};
+export function getCachedPage(courseId: string, page: number, signal: AbortSignal): Promise<CachedPage> {
+  return getJson(`${coursePath(courseId)}/pages/${page}`, { signal });
+}
+
 export function editMindmapNode(courseId: string, artifactId: string, nodeId: string, userText: string): Promise<Artifact> {
   return getJson(`${coursePath(courseId)}/artifacts/${encodeURIComponent(artifactId)}/nodes/${encodeURIComponent(nodeId)}`, { method: 'PATCH', ...jsonBody({ userText }) });
 }

@@ -51,6 +51,15 @@ async function pageFromDisk(root, cache, index, page, signal) {
   if (legacy?.trim()) return { page, text: legacy, source: 'legacy' };
 }
 
+export async function cachedPage(context, page, signal = new AbortController().signal) {
+  if (!Number.isSafeInteger(page) || page < 1 || (context.totalPages && page > context.totalPages)) {
+    throw Object.assign(new Error('页码超出教材范围。'), {status:400});
+  }
+  const {cache,index} = await textbookStorage(context);
+  const item = await pageFromDisk(context.courseDir, cache, index, page, signal);
+  return item ? {page,source:item.source,text:item.text} : {page,source:'unread',text:''};
+}
+
 async function saveExtracted(root, cache, entry, signal) {
   if (!entry.text?.trim()) return;
   const body = JSON.stringify(entry);

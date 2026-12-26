@@ -5,13 +5,14 @@ import { EventBus, PDFLinkService, PDFViewer } from 'pdfjs-dist/web/pdf_viewer.m
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import 'pdfjs-dist/web/pdf_viewer.css';
 import type { Book, Chapter } from '../lib/types';
-import { indexTextbook } from '../lib/storage';
+import { getCachedPage, indexTextbook, type CachedPage } from '../lib/storage';
 import './textbook-reader.css';
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 interface TextbookReaderProps {
   book: Book;
+  agentBusy: boolean;
   page: number;
   onPageChange: (page: number) => void;
   navigationId: number;
@@ -59,7 +60,7 @@ function pdfErrorMessage(error: unknown) {
   return '教材暂时无法显示，请重试，或在新窗口打开原 PDF。';
 }
 
-export default function TextbookReader({ book, page, navigationId, onPageChange, onVisiblePageChange, onDocumentReady, onTextChange, onSelectionChange, bookmarked, onToggleBookmark }: TextbookReaderProps) {
+export default function TextbookReader({ book, agentBusy, page, navigationId, onPageChange, onVisiblePageChange, onDocumentReady, onTextChange, onSelectionChange, bookmarked, onToggleBookmark }: TextbookReaderProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const pagesRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<PDFViewer | null>(null);
@@ -74,6 +75,8 @@ export default function TextbookReader({ book, page, navigationId, onPageChange,
   const [loadPercent, setLoadPercent] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [textNote, setTextNote] = useState('');
+  const [scan, setScan] = useState<{bookId:string;page:number}>();
+  const [preview, setPreview] = useState<CachedPage & {bookId:string}>();
   const [indexStatus, setIndexStatus] = useState('');
   const [indexDescription, setIndexDescription] = useState('');
   const [indexFailed, setIndexFailed] = useState(false);
@@ -83,7 +86,21 @@ export default function TextbookReader({ book, page, navigationId, onPageChange,
   const pdf = documentState?.url === book.url ? documentState.pdf : null;
   const totalPages = pdf?.numPages ?? book.totalPages;
   const currentPage = Math.max(1, Math.min(page, totalPages ?? page));
+  const savedPage = preview?.bookId === book.id && preview.page === currentPage ? preview : undefined;
   const readerNotice = pageErrors[currentPage] || indexStatus || textNote;
+  useEffect(() => {
+    if (!scan || scan.bookId !== book.id || scan.page !== currentPage || agentBusy) return;
+    const controller = new AbortController();
+    void getCachedPage(book.id,currentPage,controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      if (result.source === 'unread') setTextNote('本页没有可选文字。首次按页提问时会使用本机 OCR。');
+      else {
+        setTextNote('');
+        setPreview({...result,bookId:book.id});
+      }
+    }, error => { if (!controller.signal.aborted) setTextNote('无法读取已保存的正文。' + error.message); });
+    return () => controller.abort();
+  }, [scan,book.id,currentPage,agentBusy]);
   useEffect(() => {
     const controller = new AbortController();
     setIndexStatus('正在本机建立教材文字索引，可以继续阅读和提问。');
@@ -245,12 +262,14 @@ export default function TextbookReader({ book, page, navigationId, onPageChange,
   useEffect(() => {
     let cancelled = false;
     setTextNote('');
+    setScan(undefined);
+    setPreview(undefined);
     callbacks.current.onTextChange(book.id, currentPage, '');
     if (pdf) void pdf.getPage(currentPage).then(pdfPage => pdfPage.getTextContent()).then(content => {
       if (cancelled) return;
       const text = content.items.map(item => 'str' in item ? item.str + (item.hasEOL ? '\n' : '') : '').join('').trim();
       callbacks.current.onTextChange(book.id, currentPage, text);
-      if (!text) setTextNote('本页没有可选文字。问答时会优先读取已保存的内容，缺少文字时使用本机 OCR。');
+      if (!text) setScan({bookId:book.id,page:currentPage});
     }).catch(() => {
       if (!cancelled) setTextNote('这一页的文字暂时无法提取，仍可阅读原文。');
     });
@@ -332,6 +351,13 @@ export default function TextbookReader({ book, page, navigationId, onPageChange,
         {error && <div className="reader-status reader-error" role="alert"><AlertCircle size={27} /><strong>教材没有打开</strong><span>{error}</span><button type="button" onClick={() => setRetry(value => value + 1)}><RotateCw size={15} />重新加载</button></div>}
         {readerNotice && <div className="reader-notice" role={indexFailed || pageErrors[currentPage] ? 'alert' : 'status'}>
           {readerNotice} {indexFailed && <button type="button" onClick={() => setIndexAttempt(n => n + 1)}>重试索引</button>}
+        </div>}
+        {!readerNotice && savedPage && <div className="reader-notice reader-extract">
+          <details key={book.id + '-' + currentPage}>
+            <summary>第 {currentPage} 页 · {savedPage.source === 'ocr' ? '已保存 OCR 文字' : savedPage.source === 'structured' ? '已有结构化解析' : '已有文字'} · 查看正文</summary>
+            <p>文字来自本机缓存，公式和关键数字请结合原页核对。</p>
+            <pre>{savedPage.text}</pre>
+          </details>
         </div>}
       </div>
     </section>
