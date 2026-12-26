@@ -48,7 +48,13 @@ VeryMath 使用 Electron 提供原生窗口、菜单、文件选择和下载，�
 | `npm run desktop:pack` | 生成 `release/mac-arm64/VeryMath.app` |
 | `npm run desktop:dist` | 生成应用和 DMG 安装包 |
 
-打包配置位于 `package.json` 的 `build` 字段。默认产物使用 Apple 芯片架构、macOS 12 最低版本和临时签名。
+打包配置位于 `package.json` 的 `build` 字段。Mac 版使用临时签名，支持 Apple 芯片和 macOS 14 或更新版本。内置的 ONNX Runtime 需要 macOS 14。
+
+发布前用安装包内的 Electron 运行 `tests/desktop/installed.mjs`，检查版本信息、原生库要求、检索、求解与公式模型。已将本次构建安装到「应用程序」时可以运行以下命令。
+
+```bash
+ELECTRON_RUN_AS_NODE=1 /Applications/VeryMath.app/Contents/MacOS/VeryMath tests/desktop/installed.mjs
+```
 
 正式分发时，由项目维护者配置 Apple Developer ID 和公证凭据，将 `mac.identity`、`mac.hardenedRuntime`、`mac.notarize` 调整为发布配置，并按 [electron-builder 的 macOS 签名说明](https://www.electron.build/v26/docs/mac/) 打包。凭据通过构建环境提供。
 

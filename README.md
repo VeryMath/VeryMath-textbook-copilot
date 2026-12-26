@@ -42,7 +42,7 @@
 
 提供 macOS 和 Windows 安装包，自带运行环境，无需安装 Node.js 或命令行工具。
 
-**macOS（Apple Silicon）**：打开下载的 `VeryMath-<版本>-arm64.dmg`，将 VeryMath 拖入 Applications，然后从应用程序中打开。要求 macOS 12 或更新版本。
+**Mac 版**适用于装有 macOS 14 或更新版本的 Apple 芯片电脑。打开 `VeryMath-<版本>-arm64.dmg`，将 VeryMath 拖入「应用程序」后启动。应用使用临时签名，未经 Apple 公证。
 
 **Windows**：运行下载的 `VeryMath-<版本>-windows-x64-setup.exe`，按安装向导选择目录后启动。适用于 64 位 Windows 10 或更新版本。安装包未签名，首次运行时 Windows 可能显示 SmartScreen 提示，点击「仍要运行」即可。
 
