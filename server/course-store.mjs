@@ -1,4 +1,5 @@
 import { pageRangeError } from '../shared/page-range.mjs';
+import { getReadingScope } from '../shared/reading-scope.mjs';
 import { chmod, copyFile, cp, lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
@@ -673,32 +674,10 @@ function sourceForRequest(request, outline) {
   const chapters = (Array.isArray(outline) ? outline : []).filter(item => object(item)
     && typeof item.id === 'string' && item.id.trim() && positive(item.page)
     && Number.isInteger(item.level) && item.level >= 0);
-  let chapterIndex = -1;
-  chapters.forEach((item, index) => {
-    if (item.level === 0 && item.page <= source.page
-        && (chapterIndex < 0 || item.page >= chapters[chapterIndex].page)) chapterIndex = index;
-  });
-  const requestedIndex = chapters.findIndex(item => item.id === request.chapter?.id && item.page <= source.page);
-  // 请求里的目录 ID 表示用户选定的范围；级别和父子关系仍取自本课程的真实目录。
-  if (source.scope === 'chapter' && chapters[requestedIndex]?.level === 0) chapterIndex = requestedIndex;
-  if (source.scope === 'section' && chapters[requestedIndex]?.level === 1) {
-    chapterIndex = -1;
-    for (let index = requestedIndex - 1; index >= 0; index--) {
-      if (chapters[index].level === 0) { chapterIndex = index; break; }
-    }
-  }
-  let sectionIndex = -1;
-  if (chapterIndex >= 0) {
-    source.chapterId = chapters[chapterIndex].id;
-    for (let index = chapterIndex + 1; index < chapters.length; index++) {
-      const item = chapters[index];
-      if (item.level === 0) break;
-      if (item.level === 1 && item.page >= chapters[chapterIndex].page && item.page <= source.page
-          && (sectionIndex < 0 || item.page >= chapters[sectionIndex].page)) sectionIndex = index;
-    }
-  }
-  if (source.scope === 'section' && chapters[requestedIndex]?.level === 1) sectionIndex = requestedIndex;
-  if (source.scope !== 'chapter' && sectionIndex >= 0) source.sectionId = chapters[sectionIndex].id;
+  if (source.scope === 'none') return source;
+  const { chapter, section } = getReadingScope(chapters, source.page);
+  if (chapter) source.chapterId = chapter.id;
+  if (source.scope !== 'chapter' && section) source.sectionId = section.id;
   return source;
 }
 

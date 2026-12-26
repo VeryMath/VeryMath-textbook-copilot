@@ -11,6 +11,7 @@ import yauzl from 'yauzl';
 import yazl from 'yazl';
 import { validateMindmap } from '../skills/mindmap/scripts/validate-mindmap.mjs';
 import { validateKnowledgeGraph } from '../skills/knowledge-graph/scripts/validate-knowledge-graph.mjs';
+import { getReadingScope } from '../shared/reading-scope.mjs';
 
 const execute = promisify(execFile);
 const readPagesScript = fileURLToPath(new URL('../skills/textbook-parse/scripts/read-pages.mjs', import.meta.url));
@@ -57,12 +58,10 @@ async function pageRange(request, textbookDir, totalPages) {
   if (request.scope === 'book') return { start: 1, end: totalPages || Number.MAX_SAFE_INTEGER };
   const path = await checkPath(textbookDir, resolve(textbookDir, 'outline.json'));
   const outline = JSON.parse(await readFile(path, 'utf8'));
-  const level = request.scope === 'chapter' ? 0 : 1;
-  const candidates = outline.filter(item => item.level === level && Number.isSafeInteger(item.page) && item.page <= request.page);
-  const selected = candidates.find(item => item.id === request.chapter?.id) || candidates.at(-1);
+  const scope = getReadingScope(outline, request.page, totalPages);
+  const selected = request.scope === 'chapter' ? scope.chapterRange : scope.sectionRange;
   if (!selected) fail('当前目录无法确定所选章或节，请选择指定页码。');
-  const next = outline.slice(outline.indexOf(selected) + 1).find(item => item.level <= level && item.page >= selected.page);
-  return { start: selected.page, end: next?.page || totalPages || Number.MAX_SAFE_INTEGER };
+  return selected;
 }
 
 async function cleanEnvironment(directory) {

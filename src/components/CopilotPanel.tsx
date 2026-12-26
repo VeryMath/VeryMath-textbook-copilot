@@ -6,6 +6,7 @@ import './slide-template-picker.css';
 import './scope-picker.css';
 import TaskProgress from './TaskProgress';
 import { pageRangeError } from '../../shared/page-range.mjs';
+import { getReadingScope } from '../lib/reading-scope';
 
 const tools = [
   { id: 'textbook-parse', title: '教材解析', subtitle: '提取正文公式与图片', icon: FileText, prompt: '请解析所选范围的教材，提取正文、LaTeX 公式、图片和目录，保留对应的 PDF 页码，并保存为学习资料。' },
@@ -44,7 +45,12 @@ export default function CopilotPanel(props: Props) {
   const currentScope = scope;
   const pageRange = { start: Number(rangeStart), end: Number(rangeEnd) };
   const rangeError = currentScope === 'range' ? pageRangeError(pageRange, book.totalPages) : '';
-  const scopeError = rangeError || (currentScope === 'selection' && !selectedText ? '请先在教材上拖选文字，或改用“指定页码”。' : '');
+  const reading = getReadingScope(book.chapters, page, book.totalPages);
+  const byOutline = currentScope === 'chapter' || currentScope === 'section';
+  const target = currentScope === 'chapter' ? reading.chapter : reading.section;
+  const pages = currentScope === 'chapter' ? reading.chapterRange : reading.sectionRange;
+  const scopeError = rangeError || (byOutline && !pages ? '目录未提供这个范围，请选择指定页码。' : '')
+    || (currentScope === 'selection' && !selectedText ? '请先在教材上拖选文字，或改用“指定页码”。' : '');
   const textbookTask = ['slides', 'mindmap', 'knowledge-graph', 'video'].includes(activeSkill)
     || ['slides', 'mindmap', 'knowledge-graph', 'video'].includes(contextArtifact?.kind || '');
 
@@ -136,7 +142,9 @@ export default function CopilotPanel(props: Props) {
           <p id="page-range-note" className={rangeError ? 'scope-error' : ''} role={rangeError ? 'alert' : undefined}>{rangeError || `将处理第 ${pageRange.start}–${pageRange.end} 页，共 ${pageRange.end-pageRange.start+1} 页（PDF 页序，不是书内页码）。`}</p>
         </fieldset>}
         {currentScope === 'selection' && !selectedText && <div className="selection-help"><p>在教材上拖选文字即可引用。连续多页或扫描教材，请用“指定页码”。</p><button className="text-button" onClick={props.onShowTextbook}>去教材选文字</button><button className="text-button" onClick={()=>setScope('range')}>改用指定页码</button></div>}
-        {currentScope === 'page' && <p className="scope-summary">本轮范围：PDF 第 {page} 页</p>}
+        {byOutline && <p className="scope-summary" role="status">{scopeError || `${target?.title} · PDF 第 ${pages?.start}–${pages?.end} 页`}</p>}
+        {currentScope === 'page' && <p className="scope-summary">本轮使用 PDF 第 {page} 页</p>}
+        {currentScope === 'none' && <p className="scope-summary">本轮不附加教材页面</p>}
         <textarea ref={input} value={prompt} onChange={event => setPrompt(event.target.value)} placeholder={activeSkill === 'chat' ? '关于这本教材，你想了解什么？' : '补充你的要求…'} aria-label="向 Copilot 输入要求" rows={3} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit(); } }}/>
         <div className="composer-bottom"><span><CornerDownLeft size={12}/> 发送 <i>·</i> Shift + Enter 换行</span>{props.running ? <button className="send-button" onClick={props.onStop} aria-label="停止任务"><Square size={15} fill="currentColor"/></button> : <button className="send-button" onClick={submit} disabled={busy || !prompt.trim() || Boolean(scopeError)} aria-label="发送要求" title={selectedInfo?.available ? '发送要求' : '此功能尚待接入'}><ArrowUp size={19}/></button>}</div>
       </div>

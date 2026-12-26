@@ -1,4 +1,5 @@
 import type { Artifact, Book, Chapter, Scope } from './types.ts';
+import { getReadingScope } from './reading-scope.ts';
 
 type GraphArtifact = Extract<Artifact, { kind: 'mindmap' | 'knowledge-graph' }>;
 type OutlineEntry = { chapter: Chapter; path: number[]; index: number };
@@ -107,23 +108,30 @@ export function graphPlacement(artifact: GraphArtifact, book?: Pick<Book, 'chapt
 
   const named = matchTitle(artifact.title, entries, page);
   const ambiguous = !hasSource && !named ? ambiguousTitleAncestor(artifact.title, entries, page) : undefined;
-  const byId = hasSource ? entries.find(entry => entry.chapter.id === source.sectionId && entry.chapter.level === 1)
-    ?? entries.find(entry => entry.chapter.id === source.chapterId && entry.chapter.level === 0) : undefined;
+  const byId = hasSource ? entries.find(entry => entry.chapter.id === source.sectionId)
+    ?? entries.find(entry => entry.chapter.id === source.chapterId) : undefined;
   const located = entryAtPage(entries, page);
   // Source pages outrank titles; titles may only distinguish entries starting on that same page.
   const sourceAnchor = byId ?? (named?.chapter.page === page && named?.path[0] === located?.path[0] ? named : located);
   const anchor = hasSource ? sourceAnchor : ambiguous ? ambiguous.entry : named ?? located;
   let path = anchor?.path ?? numbering(artifact.title);
+  const reading = anchor && getReadingScope(book?.chapters ?? [], anchor.chapter.page);
+  const chapterNumber = reading?.chapter && numbering(reading.chapter.title);
+  if (reading?.chapter && chapterNumber?.length === 1 && path) {
+    path = [...chapterNumber, ...path.slice(reading.chapter.level + 1)];
+  }
   if (!scope) {
     if (localTitle) scope = /选文|选中内容/.test(artifact.title) ? 'selection' : 'page';
-    else if (named) scope = named.chapter.level === 0 ? 'chapter' : named.chapter.level === 1 ? 'section' : 'detail';
+    else if (named) scope = named.chapter.id === reading?.chapter?.id
+      ? /\d+[.．]\d+\s*节/.test(artifact.title) ? 'detail' : 'chapter'
+      : named.chapter.id === reading?.section?.id ? 'section' : 'detail';
     else if (!entries.length && path) scope = path.length === 1 ? 'chapter' : path.length === 2 ? 'section' : 'detail';
     else scope = 'detail';
   }
   if (scope === 'chapter' && path) path = path.slice(0, 1);
   if (scope === 'section' && path) path = path.slice(0, 2);
   // Metadata may only identify the chapter. Find its section from the source page.
-  if (path?.length === 1 && scope !== 'chapter' && !ambiguous) path = entryAtPage(entries, page, path)?.path ?? path;
+  if (path?.length === 1 && scope !== 'chapter' && !ambiguous && !chapterNumber) path = entryAtPage(entries, page, path)?.path ?? path;
   const range = scope === 'chapter' ? '整章' : scope === 'section' ? '整节'
     : scope === 'range' && source?.pageRange ? `PDF 第${source.pageRange.start}–${source.pageRange.end}页` : scope === 'selection' ? '选文' : scope === 'page' ? '单页' : '局部内容';
   if (!path?.[0]) return { key: [2, page ?? missing], label: page ? `${range} · PDF 第${page}页` : '范围未标注' };
