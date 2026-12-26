@@ -160,7 +160,7 @@ export default function AgentConnection({ status, active, busy, onChange }: Prop
     {busy && <p className="agent-feedback">当前任务结束后，可以更改配置。</p>}
 
     <details className="agent-details">
-      <summary>课件编译环境<span>PDF 编译暂不可用</span><ChevronDown size={15}/></summary>
+      <summary>课件编译环境<span>检查本机 TeX 工具</span><ChevronDown size={15}/></summary>
       <p>{status?.latex?.message || '需要时可单独检查本机的 XeLaTeX、宏包和字体。'}</p>
       {status?.latex?.engine && <p>XeLaTeX：<code>{status.latex.engine}</code></p>}
       {status?.latex?.version && <p>{status.latex.version}</p>}
@@ -183,6 +183,6 @@ export default function AgentConnection({ status, active, busy, onChange }: Prop
         {working === '保存 Skill' ? <LoaderCircle size={15} className="spin"/> : <Check size={15}/>}保存 Skill 路径
       </button>
     </details>
-    <p className="agent-footnote">问答、文件处理和 Skill 调用由内置 Agent 执行。API Key 保存在本机，不经过第三方中转。</p>
+    <p className="agent-footnote">API Key 保存在本机。请求会发给所选模型服务，内容可能包括你选定的教材、辅助资料和相关历史对话。</p>
   </div>;
 }
