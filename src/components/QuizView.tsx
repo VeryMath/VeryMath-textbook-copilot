@@ -53,6 +53,6 @@ export default function QuizView({ artifact, book, onPage, onAction }: {
       {(draft.revealed || draft.sent) && <button className="text-button quiz-variation" disabled={!onAction} onClick={() => onAction?.(question, draft.answer, 'variation')}><RotateCcw size={15}/>针对这道题再练一道</button>}
     </article>
     <div className="quiz-footer"><button className="text-button" disabled={index === 0} onClick={() => navigate(index - 1)}><ArrowLeft size={16}/>上一题</button><span>根据教材编写</span><button className="text-button" disabled={index === artifact.questions.length - 1} onClick={() => navigate(index + 1)}>下一题<ArrowRight size={16}/></button></div>
-    <p className="quiz-save-note">草稿暂存于当前卡片页面，提交后的作答与反馈保存在本机对话中。</p>
+    <p className="quiz-save-note">请结合原题核对条件与参考答案。草稿仅在当前页面保存，提交后的作答与反馈保存在本机对话中。</p>
   </div>;
 }

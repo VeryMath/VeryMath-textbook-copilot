@@ -62,4 +62,17 @@ test('同一任务的多份资料独立登记', async t => {
     await assert.rejects(validateOutputFile(join(dir,source,'svm-ch7.pdf')),/空文件/);
     await validateOutputFile(paths.textbookPath);
   });
+  await t.test('移动样本时，原题未要求更改的类别不能被改写', async () => {
+    const dir = join(target,'conversations');
+    const conversations = await Promise.all((await readdir(dir)).filter(name=>name.endsWith('.json')).map(name=>load(join(dir,name))));
+    const prompts = conversations.flatMap(c=>c.messages).filter(m=>m.role==='user' && m.content.includes('5,4') && m.content.includes('2,2'));
+    const quiz = await firstFile(join(output,'quizzes'),'quiz-');
+    assert(prompts.length > 0);
+    for (const {content:prompt} of prompts) {
+      const save = await store.createGeneratedArtifactSaver(book.id,{...request,prompt});
+      try {
+        await assert.rejects(save({...quiz,id:randomUUID()}), /样本类别/);
+      } finally { save.dispose(); }
+    }
+  });
 });
