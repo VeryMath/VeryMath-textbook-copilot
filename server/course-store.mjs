@@ -2,6 +2,7 @@ import { pageRangeError } from '../shared/page-range.mjs';
 import { getReadingScope } from '../shared/reading-scope.mjs';
 import { validateOutputFile } from './validate-output.mjs';
 import { checkQuizConditions } from './quiz-conditions.mjs';
+import { reviewQuiz } from './learning/quiz-check.mjs';
 import { chmod, copyFile, cp, lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
@@ -740,7 +741,10 @@ export async function createGeneratedArtifactSaver(id, request) {
           return generated;
         }) } : artifact;
       const result = normalizeArtifact(record, incoming);
-      if (result.kind === 'quiz') checkQuizConditions(request.prompt, result.questions);
+      if (result.kind === 'quiz') {
+        checkQuizConditions(request.prompt, result.questions);
+        await reviewQuiz(result.questions);
+      }
       delete result.source;
       if (source && !['mindmap', 'knowledge-graph'].includes(result.kind)) result.source = { ...source };
       if (result.kind === 'knowledge-graph') {

@@ -32,3 +32,15 @@
 .formula-math { overflow-x:auto; font-size:15px; user-select:text; }
 .formula-selecting, .formula-selecting * { cursor:crosshair!important; user-select:none!important; touch-action:none; }
 .formula-marquee { position:fixed; pointer-events:none; border:2px solid var(--accent); background:rgba(153,35,63,.08); z-index:1000; }
+.outline-panel .outline-bottom { display:flex; justify-content:space-between; align-items:center; }
+.study-dialog { position:fixed; width:min(520px,92vw); max-height:86vh; margin:auto; border-radius:14px; background:var(--surface); color:var(--text); padding:22px; font-size:14px; }
+.study-dialog::backdrop { background:rgba(8,24,45,.34); }
+.study-dialog h2 { font-size:18px; margin:0; }
+.study-dialog fieldset { display:grid; gap:12px; padding:0; margin:16px 0; border:0; min-width:0; }
+.study-dialog select,.study-dialog input { min-width:0; padding:9px; border:1px solid var(--border); border-radius:7px; font:inherit; color:var(--text); background:var(--surface); }
+.study-dialog label { display:grid; gap:4px; font-size:13px; }
+.study-dialog p,.math-verdict p { margin:5px 0; line-height:1.6; color:var(--text-secondary); font-size:13px; }
+.study-dialog [role=alert] { color:var(--accent); }
+.math-verdict { margin-block:10px; padding:10px 14px; border-left:3px solid var(--muted); background:var(--surface-subtle); overflow-wrap:anywhere; }
+.math-verdict.verified { border-color:#1b7660; }
+.math-verdict.contradicted { border-color:var(--accent); }

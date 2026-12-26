@@ -6,6 +6,7 @@ import { indexTextbook } from './textbook-index.mjs';
 import { cachedPage, readTextbookPages } from './textbook-pages.mjs';
 import { findPassages, searchProgress, startSearchIndex } from './learning/search.mjs';
 import { recognizeRegion, reviewFormula, formulasForPage, formulaImage } from './learning/formulas.mjs';
+import { checkQuestion } from './learning/quiz-check.mjs';
 import {
   getStorageInfo, updateSettings, listCourses, importCourse, getState, saveState, getCoursePaths,
   updateTextbook, savePage, resolveCourseFile, listConversations, getConversation, migrateState,
@@ -116,6 +117,17 @@ export async function handleCourseApi(req, res) {
         json(res, 201, await importCourse(req, filename, url.searchParams.get('legacyId') ?? undefined));
       }
     } else {
+      const answerMatch = /^\/api\/courses\/([^/]+)\/check-answer$/.exec(path);
+      if(answerMatch) {
+        method(req,'POST');
+        const input=await body(req);
+        const state=await getState(decode(answerMatch[1]));
+        const quiz=state.artifacts.find(a=>a.kind==='quiz' && a.id===input?.artifactId);
+        const question=quiz?.questions.find(q=>q.id===input.questionId);
+        if(!question) fail(404,'当前课程不存在这道题。');
+        json(res,200,await checkQuestion(question,input.answer,AbortSignal.timeout(12000)));
+        return true;
+      }
       const formulaMatch = /^\/api\/courses\/([^/]+)\/formulas(?:\/([a-f0-9-]{36})(\/image)?)?$/.exec(path);
       if (formulaMatch) {
         const paths=await getCoursePaths(decode(formulaMatch[1]));

@@ -17,6 +17,7 @@ import { useColumnWidths } from './components/ColumnResizers';
 import { useVersionUpdates } from './lib/useVersionUpdates';
 import { VersionUpdateNotice, VersionUpdateSettings } from './components/VersionUpdates';
 import BookSearch, { PassageDetail } from './components/BookSearch';
+import MathCheck from './components/MathCheck';
 import type { Passage } from './lib/types';
 
 type ReaderSection = 'materials' | 'mindmaps' | 'knowledge-graphs' | 'quizzes' | 'slides';
@@ -358,7 +359,7 @@ export default function App() {
           {outlineMode==='bookmarks' && !bookmarks.length && <p className="outline-empty">点击教材右上方的书签图标，收藏想要回看的页面。</p>}
         </div>
         </>}
-        <div className="outline-bottom"><button className="icon-button" onClick={()=>setShowHelp(true)} aria-label="使用帮助"><CircleHelp size={16}/></button></div>
+        <div className="outline-bottom"><MathCheck/><button className="icon-button" onClick={()=>setShowHelp(true)} aria-label="使用帮助"><CircleHelp size={16}/></button></div>
       </aside>
 
       <main id="course-reading" className="reading-panel">

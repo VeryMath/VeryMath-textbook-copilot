@@ -1,6 +1,10 @@
 const kind=process.argv[2];
 let embedder,reader;
 async function execute(data) {
+  if(kind==='math'){
+    const {checkMath}=await import('./checks.mjs');
+    return checkMath(data);
+  }
   if (kind==='embed') {
     const {createEmbedder}=await import('./embedding-model.mjs');
     embedder ??= await createEmbedder();

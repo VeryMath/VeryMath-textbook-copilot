@@ -1,5 +1,5 @@
 import type { Artifact, Book, Chapter, ConversationInfo, CourseReference, Message, PersonalSettings, ReadingState, ReferenceSearchResult, StorageInfo } from './types';
-import type { Passage } from './types';
+import type { Passage, CheckResult } from './types';
 
 const coursePath = (courseId: string) => `/api/courses/${encodeURIComponent(courseId)}`;
 
@@ -31,6 +31,13 @@ async function getJson<T>(path: string, options?: RequestInit): Promise<T> {
 }
 
 const jsonBody = (value: unknown): RequestInit => ({ headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
+
+export function checkMath(input:Record<string,unknown>,signal:AbortSignal):Promise<CheckResult>{
+  return getJson('/api/math/check',{method:'POST',...jsonBody(input),signal});
+}
+export function checkQuizAnswer(id:string,artifactId:string,questionId:string,answer:string):Promise<CheckResult>{
+  return getJson(coursePath(id)+'/check-answer',{method:'POST',...jsonBody({artifactId,questionId,answer})});
+}
 
 export interface IndexState {phase:'idle'|'indexing'|'ready'|'error'; page?:number;end?:number;pages?:number;message?:string}
 export function bookSearchStatus(id:string,signal:AbortSignal):Promise<IndexState>{

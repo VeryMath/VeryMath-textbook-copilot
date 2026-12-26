@@ -134,7 +134,14 @@ export interface SkillRequest {
   history: { role: 'user' | 'assistant'; content: string }[];
 }
 
+export interface CheckResult {
+  status:'verified'|'contradicted'|'unverified';
+  summary:string;
+  evidence?:{point?:Record<string,string>;actual?:string;claimed?:string;objective?:string;active?:number[];marginSquared?:string;residual?:string};
+}
 export interface QuizQuestion {
+  mathCheck?: {kind:'derivative'|'identity'|'value';expression:string;variable?:string;at?:Record<string,string>};
+  verification?: CheckResult;
   id: string;
   prompt: string;
   knowledgePoint?: string;

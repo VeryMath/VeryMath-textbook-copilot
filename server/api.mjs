@@ -14,6 +14,7 @@ import { checkForUpdate } from '../shared/release-updates.mjs';
 import { selectMode } from './answer.mjs';
 import { historyForRequest } from '../shared/conversation.mjs';
 import { beginRun, stopRun } from './run-control.mjs';
+import { localInference } from './learning/worker.mjs';
 
 const pdfAssetsRoot = fileURLToPath(new URL('../node_modules/pdfjs-dist/', import.meta.url));
 const { version: currentVersion } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -270,6 +271,19 @@ async function handleApi(req, res, next) {
   }
   const assetMatch = /^\/api\/pdf-assets\/(cmaps|standard_fonts|wasm)\/([^/]+)$/.exec(pathname);
   if (assetMatch) return servePdfAsset(req, res, assetMatch[1], assetMatch[2]);
+  if (pathname === '/api/math/check') {
+    if(req.method!=='POST') throw new HttpError(405,'数学核验需要 POST。');
+    requireContentType(req,'application/json');
+    const input=await readBody(req);
+    if(Buffer.byteLength(JSON.stringify(input))>32768) throw new HttpError(413,'核验输入过长。');
+    const controller=new AbortController();
+    const stop=()=>controller.abort();
+    res.once('close',stop);
+    try {
+      const result=await localInference('math',input,controller.signal);
+      return sendJson(res,200,result);
+    } finally {res.off('close',stop);}
+  }
   if (pathname === '/api/agent/stop') {
     if (req.method !== 'POST') throw new HttpError(405, '停止任务请使用 POST。');
     requireContentType(req, 'application/json');
