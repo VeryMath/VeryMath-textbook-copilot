@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { loadImage } from '@napi-rs/canvas';
+import katex from 'katex';
 
 test('从 RapidLaTeXOCR 原始测试图片识别圆和双曲线的方程', async t => {
   const { createFormulaReader } = await import('../../server/learning/formula-model.mjs');
@@ -26,4 +27,21 @@ test('中英文同义概念在本机向量检索中排在无关标题之前', as
   for (const v of [a,b,c,d]) assert(Math.abs(dot(v,v)-1)<1e-5);
   assert(dot(a,b)>dot(a,c));
   assert(dot(c,d)>dot(c,a));
+});
+
+test('核对上游的积分求和式和一元二次方程求根公式',async t=>{
+  const {createFormulaReader}=await import('../../server/learning/formula-model.mjs');
+  const model=await createFormulaReader();
+  t.after(()=>model.close());
+  const expected=[
+    ['1.png','\\exp\\left[\\int d^{4}x g\\phi\\bar{\\psi}\\psi\\right]=\\sum_{n=0}^{\\infty}\\frac{g^{n}}{n!}\\left(\\int d^{4}x\\phi\\bar{\\psi}\\psi\\right)^{n}.'],
+    ['5.png','x={\\frac{-b\\pm{\\sqrt{b^{2}-4a c}}}{2a}}'],
+  ];
+  for(const [file,reference] of expected) {
+    const image=await loadImage(await readFile(join(process.env.RAPID_LATEX_EXAMPLES,file)));
+    const recognized=await model.recognize(image);
+    assert(recognized.complete);
+    katex.renderToString(recognized.latex,{throwOnError:true,trust:false});
+    assert.equal(recognized.latex.replace(/\s/g,''),reference.replace(/\s/g,''));
+  }
 });
