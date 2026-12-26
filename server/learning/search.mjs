@@ -18,7 +18,9 @@ async function open(context) {
       page INTEGER NOT NULL REFERENCES pages(page) ON DELETE CASCADE, start INTEGER NOT NULL,
       text TEXT NOT NULL, title TEXT NOT NULL, source TEXT NOT NULL, vector BLOB NOT NULL,
       PRIMARY KEY(page,start)
-    );`);
+    );
+    CREATE TABLE IF NOT EXISTS headings (page INTEGER NOT NULL, title TEXT NOT NULL, vector BLOB NOT NULL,
+      PRIMARY KEY(page,title));`);
   return db;
 }
 
@@ -61,6 +63,21 @@ export async function prepareSearch(context,{range,signal,onProgress}={}) {
   for (const item of outline) headings.set(item.page,[...(headings.get(item.page)??[]),item.title]);
   const db=await open(context);
   try {
+    const stored=db.prepare('SELECT page,title FROM headings WHERE page BETWEEN ? AND ?').all(start,end);
+    const titles=outline.filter(row=>row.page>=start && row.page<=end && row.title.trim());
+    const fresh=titles.filter(row=>!stored.some(old=>old.page===row.page && old.title===row.title));
+    const addTitle=db.prepare('INSERT OR REPLACE INTO headings VALUES (?,?,?)');
+    const removeTitle=db.prepare('DELETE FROM headings WHERE page=? AND title=?');
+    for(const old of stored) if(!headings.get(old.page)?.includes(old.title)) removeTitle.run(old.page,old.title);
+    for(let i=0;i<fresh.length;i+=16) {
+      const group=fresh.slice(i,i+16);
+      const vectors=await localInference('embed',group.map(row=>
+        row.title.replace(/^第\s*[\d一二三四五六七八九十百零〇两]+\s*[章节篇]\s*/u,'').trim()||row.title),signal);
+      transaction(db,()=>group.forEach(({page,title},n)=>{
+        const {buffer,byteOffset,byteLength}=vectors[n];
+        addTitle.run(page,title,new Uint8Array(buffer,byteOffset,byteLength));
+      }));
+    }
     const existing=db.prepare('SELECT digest FROM pages WHERE page=?');
     const remove=db.prepare('DELETE FROM pages WHERE page=?');
     const addPage=db.prepare('INSERT INTO pages VALUES (?,?)');
@@ -138,14 +155,21 @@ export async function findPassages(context,query,{range,limit=6,signal}={}) {
   const db=await open(context);
   const best=new Map();
   try {
+    const headings=new Map();
+    for(const item of db.prepare('SELECT * FROM headings WHERE page BETWEEN ? AND ?').iterate(start,end)) {
+      const score=scoreVector(item.vector,vector);
+      headings.set(item.page,Math.max(score,headings.get(item.page)??-1));
+    }
     const rows=db.prepare('SELECT * FROM passages WHERE page BETWEEN ? AND ? ORDER BY page,start');
     for(const row of rows.iterate(start,end)) {
       signal?.throwIfAborted();
       const semantic=scoreVector(row.vector,vector);
       const exact=normalize(row.text).includes(needle);
       const inTitle=normalize(row.title).includes(needle);
-      const score=semantic+(exact?0.22:0)+(inTitle?0.22:0);
-      if ((!exact && !inTitle && semantic<0.21) || (best.get(row.page)?.score??-Infinity)>=score) continue;
+      const heading=headings.get(row.page)??-1;
+      // 目录直接对应概念时，优先返回章首页中也与提问相关的片段。
+      const score=Math.max(semantic+(exact?0.18:0),heading+0.18*semantic)+(inTitle?0.25:0);
+      if ((!exact && !inTitle && Math.max(semantic,heading)<0.21) || (best.get(row.page)?.score??-Infinity)>=score) continue;
       best.set(row.page,{page:row.page,start:row.start,end:row.start+row.text.length,text:row.text,title:row.title,
         source:row.source,match:exact?'text':inTitle?'title':'semantic',score});
     }
