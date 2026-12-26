@@ -1,4 +1,5 @@
 import { Type } from 'typebox';
+import { randomUUID } from 'node:crypto';
 import { defineTool, createExtensionRuntime } from '@earendil-works/pi-coding-agent';
 import { readFile, writeFile, readdir, mkdir, lstat, realpath, copyFile } from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
@@ -221,8 +222,16 @@ export async function createPiTools(context) {
   }));
   async function validateArtifact(artifact) {
     if (artifact.id !== resultId) fail('生成结果的 ID 与本次任务不一致。');
+    if (!artifact.title?.trim()) fail('请填写资料标题。');
+    if (artifact.kind === 'markdown' && !artifact.content?.trim()) fail('请填写笔记正文。');
+    if (artifact.kind === 'slides' && !artifact.chapters?.length && !artifact.slides?.length) fail('课件没有可展示的页面。');
     if (artifact.kind === 'mindmap') validateMindmap(artifact, resultId, context.totalPages);
     if (artifact.kind === 'knowledge-graph') validateKnowledgeGraph(artifact, resultId, context.totalPages, { requireV2: true });
+    const cited = [...(artifact.nodes ?? []), ...(artifact.questions ?? []),
+      ...(artifact.edges ?? []).flatMap(edge => edge.evidence ?? [])].map(item => item.page).filter(p => p !== undefined);
+    if (range && cited.some(page => !Number.isSafeInteger(page) || page < range.start || page > range.end)) {
+      fail('引用的 PDF 页码超出本轮范围。');
+    }
     const prefix = `/api/courses/${encodeURIComponent(request.book.id)}/outputs/`;
     for (const url of [artifact.url, artifact.sourceUrl, ...(artifact.chapters || []).map(item => item.url)].filter(Boolean)) {
       if (typeof url !== 'string') fail('生成文件地址无效。');
@@ -232,10 +241,35 @@ export async function createPiTools(context) {
       await readablePath(path);
     }
   }
+  const submitted = new Map();
+  async function publish(artifact, taskSignal) {
+    if (!context.publishArtifact) fail('当前服务没有启用资料登记。');
+    taskSignal?.throwIfAborted();
+    const item = { ...artifact, id: resultId };
+    delete item.source;
+    await validateArtifact(item);
+    const key = JSON.stringify(item);
+    if (submitted.has(key)) return submitted.get(key);
+    if (submitted.size >= 20) fail('单次制作最多登记 20 份资料。');
+    taskSignal?.throwIfAborted();
+    const saving = context.publishArtifact({ ...item, id: randomUUID() });
+    submitted.set(key, saving);
+    try { return await saving; }
+    catch (error) { submitted.delete(key); throw error; }
+  }
+  if (context.publishArtifact) {
+    tools.push(tool('publish_material', '在课程中登记一份资料。传入完整 artifact 对象，服务分配独立编号。每份资料单独调用。', Type.Object({
+      artifact: Type.Object({ kind: Type.String(), title: Type.String() }, { additionalProperties: true }),
+    }), async ({artifact}, taskSignal) => {
+      const saved = await publish(artifact, taskSignal);
+      return response({ id: saved.id, kind: saved.kind, title: saved.title });
+    }));
+  }
   tools.push(tool('validate_result', '检查本次结果文件中的图谱结构、页码与文件引用。', Type.Object({}), async () => {
     const artifact = JSON.parse(await readFile(await readablePath(pending), 'utf8'));
     await validateArtifact(artifact);
     return response('结果检查通过。');
   }));
-  return { tools, taskDir, range, outputDirectories: writeRoots.slice(1), validateArtifact };
+  return { tools, taskDir, range, outputDirectories: writeRoots.slice(1), validateArtifact, publish,
+    publishedCount: () => submitted.size };
 }

@@ -147,6 +147,12 @@ async function runAgent(req, res, request, status) {
     for await (const rawEvent of codingAgent(request, {
       signal: controller.signal, ...paths, skills, status, mode,
       onProgress: message => writeEvent(res, { type: 'progress', message }, controller.signal),
+      publishArtifact: async artifact => {
+        controller.signal.throwIfAborted();
+        const saved = await saveGeneratedArtifact(artifact);
+        await writeEvent(res, { type: 'artifact', artifact: saved }, controller.signal);
+        return saved;
+      },
       ...saveGeneratedArtifact?.knowledgeGraphContext,
       outputUrl: (filename) => outputUrl(request.book.id, filename),
     })) {

@@ -1,5 +1,6 @@
 import { pageRangeError } from '../shared/page-range.mjs';
 import { getReadingScope } from '../shared/reading-scope.mjs';
+import { validateOutputFile } from './validate-output.mjs';
 import { chmod, copyFile, cp, lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
@@ -623,10 +624,9 @@ async function writeArtifact(record, artifact, options = {}) {
   recordName(artifact.id);
   const path = await safePath(record.courseDir, 'outputs', BUILD_ARTIFACTS, `result-${recordName(artifact.id)}.json`);
   const snapshot = [...(generationSnapshots.get(record.id) || [])].find(items => items.has(artifact.id));
-  if (options.preserveExisting) {
-    const rawExisting = snapshot?.get(artifact.id) ?? await readJson(path);
-    if (rawExisting !== undefined) return normalizeArtifact(record, rawExisting, { historicalRead: true });
-  }
+  const rawExisting = snapshot?.get(artifact.id) ?? await readJson(path);
+  if (rawExisting && rawExisting.kind !== artifact.kind) fail(409, '该编号已有其他类型的资料，已保留原件。');
+  if (options.preserveExisting && rawExisting !== undefined) return normalizeArtifact(record, rawExisting, { historicalRead: true });
   const result = normalizeArtifact(record, artifact, options);
   const urls = [result.url, ...(result.kind === 'slides' ? [result.sourceUrl, ...(result.chapters || []).map(chapter => chapter.url)] : [])].filter(Boolean);
   for (const url of new Set(urls)) {
@@ -656,6 +656,7 @@ async function writeArtifact(record, artifact, options = {}) {
       } catch (error) { if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error; }
     }
     if (!present) fail(400, '生成文件不存在，请先让 Coding Agent 将文件写入当前课程的 outputs 文件夹。');
+    if (!options.historicalRead) await validateOutputFile(target);
     await chmod(target, 0o600);
   }
   await writeJson(path, result);
@@ -738,7 +739,7 @@ export async function createGeneratedArtifactSaver(id, request) {
         }) } : artifact;
       const result = normalizeArtifact(record, incoming);
       delete result.source;
-      if (source?.scope === 'range' && !['mindmap', 'knowledge-graph'].includes(result.kind)) result.source = { ...source };
+      if (source && !['mindmap', 'knowledge-graph'].includes(result.kind)) result.source = { ...source };
       if (result.kind === 'knowledge-graph') {
         // Only new generations require v2; legacy files stay readable as they are.
         try { validateKnowledgeGraph(result, result.id, record.totalPages, { requireV2: true }); }

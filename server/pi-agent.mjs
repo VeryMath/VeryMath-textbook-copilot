@@ -321,8 +321,7 @@ export async function* runPiAgent(request, context) {
     const resultPath = resolve(context.outputsDir, resultName);
 
     if (request.skillId === 'video') fail(400, '当前没有隔离的视频编码工具，可以先生成讲解文稿。');
-    const selectedSkill = context.skills.find(item => item.id === request.skillId);
-    const skills = skillsCatalog.filter(item => item.path).map(item => item.id === selectedSkill?.id ? selectedSkill : item);
+    const skills = context.skills.filter(item => item.path);
     const skill = skills.find(item => item.id === request.skillId);
 
     const slidesTask = request.skillId === 'slides' || request.artifact?.kind === 'slides';
@@ -339,7 +338,7 @@ export async function* runPiAgent(request, context) {
         artifactFiles.push(await resolveCourseFile(request.book.id, `outputs/${decodeURIComponent(url.slice(prefix.length))}`));
       }
     }
-    const { tools: piTools, taskDir, range, outputDirectories, validateArtifact } = await createPiTools({
+    const { tools: piTools, taskDir, range, outputDirectories, validateArtifact, publish, publishedCount } = await createPiTools({
       ...context, request, resultId, resultPath, references, artifactFiles,
       skillPaths: skills.map(item => ({ path: item.path, bundled: skillsCatalog.some(builtin => builtin.path === item.path) })),
     });
@@ -371,9 +370,9 @@ ${referenceInstructions}
 用户选定的 Skill：${skill ? `${skill.title}，${skill.path}。请先读取并使用它。` : '自由提问，可根据需要读取已配置的 Skill。'}
 ${slidesInstructions}
 可用 Skills：${JSON.stringify(skills.map(({ title, path }) => ({ title, path })))}
-当用户需要图谱、课件、视频、文档等学习资料时，将真实结果写入 ${context.outputsDir} 下对应的类型子目录，同时将界面展示内容写入 ${resultPath}（UTF-8 JSON 对象，id 为 ${resultId}，title 为资料标题）。
+需要保存学习资料时，每完成一份就调用 publish_material，参数 artifact 是完整的资料对象，包含 kind 和 title。服务自动分配编号并登记到栏目。需要下载的附件先放在本轮对应的成品目录。多份资料分别提交，保留原题所有条件、单位、样本和类别标签。
 根据结果选择 kind 及字段：markdown 使用 content；quiz 使用 questions:[{id,prompt,knowledgePoint?,difficulty?,page?,hints?,answer?,explanation?}]；mindmap 使用 nodes:[{id,label,page?}]、edges:[{source,target,label?}]；knowledge-graph 必须读取知识图谱 Skill 及其 references/schema.md，使用 schemaVersion:2；PDF 课件使用 kind:slides、chapters:[{title,url,filename?}]；文字课件使用 kind:slides、slides:[{title,content}]；video 或 file 使用 url 和可选 filename。
-指定的 ${resultPath} 是待检查的结果文件，只写此 JSON，不另写 result-*.json，也不覆盖历史资料。
+Skill 中关于写结果 JSON 的要求用 publish_material 完成。请勿重复写结果文件或只提交一份汇总。工具确认成功后才可说明已保存，失败时说明未完成项。不得修改旧资料。
 本界面支持 Markdown 表格、图片，以及逐题练习卡片、上述知识结构和课件资料。静态图可保存为 outputs/notes/ 中的 PNG 或 SVG，并用 Markdown 图片语法引用实际文件。`;
     const structureScope = ['section', 'chapter'].includes(request.scope)
       ? `本次范围是${request.scope === 'section' ? '当前节' : '当前章'}。${request.chapter
@@ -483,11 +482,17 @@ ${JSON.stringify({ chapter: request.chapter, totalPages: context.totalPages, pag
     if (artifactPath) {
       const artifact = JSON.parse(await readFile(artifactPath, 'utf8'));
       if (artifact.id !== resultId) throw new Error('生成资料的 id 不正确，请让 Agent 重新生成。');
-      await validateArtifact(artifact);
-      yield { type: 'artifact', artifact };
+      if (context.publishArtifact) await publish(artifact, context.signal);
+      else {
+        await validateArtifact(artifact);
+        yield { type: 'artifact', artifact };
+      }
       await rm(artifactPath, { force: true }).catch(error => { if (error.code !== 'ENOENT') throw error; });
     }
 
+    if (['mindmap', 'knowledge-graph', 'slides'].includes(request.skillId) && !artifactPath && !publishedCount()) {
+      throw new Error('本轮未登记所选资料。请查看上方的说明或调整范围。');
+    }
     yield { type: 'done' };
   } finally {
     activeRun = false;
