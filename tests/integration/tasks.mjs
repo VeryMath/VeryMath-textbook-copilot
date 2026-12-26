@@ -52,4 +52,14 @@ test('制作进程退出后恢复未完成项，已保存资料原件保持不�
   assert.equal((await stat(file,{bigint:true})).mtimeNs,stamp);
   assert.equal((await listTasks(context))[0].status,'done');
   await assert.rejects(resumeRequest(context,job.id),{status:409});
+  const retry=await beginTask(context,{...input,resumeId:undefined});
+  const saveRetry=await store.createGeneratedArtifactSaver(book.id,input);
+  const retryId=randomUUID();
+  try {
+    const {publish}=await createPiTools({...context,request:input,task:retry,publishArtifact:saveRetry,resultId:retryId,resultPath:join(context.outputsDir,'pending-'+retryId+'.json')});
+    await assert.rejects(publish({kind:'notes',title:'平方函数'}));
+    assert.deepEqual(retry.describe().items,[]);
+    await assert.rejects(publish({kind:'quiz',title:'多项式求导'}));
+    assert.deepEqual(retry.describe().items,[]);
+  } finally { retry.finish('stopped');saveRetry.dispose(); }
 });

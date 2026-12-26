@@ -44,7 +44,9 @@ async function hydrate(context,row){
   const items=JSON.parse(row.plan);
   const request=JSON.parse(row.request);
   if(context.id && request.book.id!==context.id)fail(409,'任务不属于当前教材。');
-  return {...row,items,request,saved:await readReceipts(context,items)};
+  const saved=await readReceipts(context,items);
+  const liveItems=row.fixed?items:items.filter(item=>saved.has(item.id));
+  return {...row,items:liveItems,request,saved};
 }
 
 export async function listTasks(context){
@@ -113,6 +115,9 @@ export async function beginTask(context,request){
     }
     async function publish(item,register) {
       if(disposed)fail(409,'任务已结束。');
+      if(!kinds.has(item?.kind) || typeof item.title!=='string' || !item.title.trim() || item.title.length>400) {
+        fail(400,'请使用已支持的资料类型和非空标题，笔记类型为 markdown。');
+      }
       let slot=job.items.find(entry=>key(entry)===key(item));
       if(!slot && job.fixed){
         const same=job.items.filter(entry=>entry.kind===item.kind);
@@ -132,6 +137,13 @@ export async function beginTask(context,request){
         if(saved.id!==slot.id || saved.kind!==slot.kind)fail(409,'登记结果与预留编号不一致。');
         job.saved.set(slot.id,saved);
         return saved;
+      } catch(error) {
+        if(!job.fixed) {
+          const committed=await readReceipts(context,[slot]);
+          if(committed.has(slot.id))job.saved.set(slot.id,committed.get(slot.id));
+          else persist(job.items.filter(existing=>existing.id!==slot.id),false);
+        }
+        throw error;
       } finally {pending.delete(slot.id);}
     }
     const remaining=()=>job.items.filter(item=>!job.saved.has(item.id));

@@ -277,11 +277,23 @@ export async function createPiTools(context) {
     catch (error) { submitted.delete(key); throw error; }
   }
   if (context.publishArtifact) {
+    const materialKind = Type.Union(['markdown','quiz','mindmap','knowledge-graph','slides','file'].map(type=>Type.Literal(type)),
+      {description:'笔记使用 markdown，练习卡使用 quiz，导图使用 mindmap，图谱使用 knowledge-graph，课件使用 slides。'});
     if(context.task) tools.push(tool('plan_materials','制作多份资料前一次登记所有类型和标题。恢复任务时返回已有清单，只完成未保存的条目。',Type.Object({
-      items:Type.Array(Type.Object({kind:Type.String(),title:Type.String()}),{minItems:1,maxItems:20}),
+      items:Type.Array(Type.Object({kind:materialKind,title:Type.String()}),{minItems:1,maxItems:20}),
     }),async({items})=>response(context.task.plan(items).items)));
     tools.push(tool('publish_material', '在课程中登记一份资料。传入完整 artifact 对象，服务分配独立编号。每份资料单独调用。', Type.Object({
-      artifact: Type.Object({ kind: Type.String(), title: Type.String() }, { additionalProperties: true }),
+      artifact: Type.Object({
+        kind:materialKind,title:Type.String(),
+        content:Type.Optional(Type.String({description:'markdown 的笔记正文。'})),
+        questions:Type.Optional(Type.Array(Type.Object({
+          id:Type.String(),prompt:Type.String(),answer:Type.Optional(Type.String()),hints:Type.Optional(Type.Array(Type.String())),
+          explanation:Type.Optional(Type.String()),mathCheck:Type.Optional(Type.Object({
+            kind:Type.String(),expression:Type.String(),variable:Type.Optional(Type.String()),
+          },{additionalProperties:true})),
+        },{additionalProperties:true}))),
+        slides:Type.Optional(Type.Array(Type.Object({title:Type.String(),content:Type.String()}))),
+      },{additionalProperties:true}),
     }), async ({artifact}, taskSignal) => {
       const saved = await publish(artifact, taskSignal);
       return response({ id: saved.id, kind: saved.kind, title: saved.title, pdf: Boolean(saved.chapters?.length) });
