@@ -121,6 +121,18 @@ test('两本教材的读页流程', async t => {
     await assert.rejects(store.savePage(native.book.id,46,' '), /正文/);
     assert.equal(await readFile(join(native.textbookDir,'pages/46.txt'),'utf8'),original);
   });
+  await t.test('已识别但无正文的页面不反复运行 OCR，可以明确重试', async () => {
+    const { cachedPage, readTextbookPages } = await import('../../server/textbook-pages.mjs');
+    const read = await toolFor(scan,7);
+    const [empty] = await read(7,7);
+    assert.equal(empty.text.trim(),'');
+    const before = launched.length;
+    await read(7,7);
+    assert.equal(launched.length,before);
+    assert.equal((await cachedPage(scan,7)).source,'empty');
+    await readTextbookPages(scan,{start:7,end:7,retryEmpty:true});
+    assert(launched.length>before);
+  });
   await t.test('取消读页后没有残留半份文件', async () => {
     const read = await toolFor(scan,138,140);
     const cancel = new AbortController();

@@ -5,7 +5,7 @@ import { EventBus, PDFLinkService, PDFViewer } from 'pdfjs-dist/web/pdf_viewer.m
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import 'pdfjs-dist/web/pdf_viewer.css';
 import type { Book, Chapter } from '../lib/types';
-import { getCachedPage, indexTextbook, type CachedPage } from '../lib/storage';
+import { getCachedPage, indexTextbook, recognizePage, type CachedPage } from '../lib/storage';
 import './textbook-reader.css';
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -77,6 +77,8 @@ export default function TextbookReader({ book, agentBusy, page, navigationId, on
   const [textNote, setTextNote] = useState('');
   const [scan, setScan] = useState<{bookId:string;page:number}>();
   const [preview, setPreview] = useState<CachedPage & {bookId:string}>();
+  const [recognizing, setRecognizing] = useState(false);
+  const recognition = useRef<AbortController | null>(null);
   const [indexStatus, setIndexStatus] = useState('');
   const [indexDescription, setIndexDescription] = useState('');
   const [indexFailed, setIndexFailed] = useState(false);
@@ -88,16 +90,33 @@ export default function TextbookReader({ book, agentBusy, page, navigationId, on
   const currentPage = Math.max(1, Math.min(page, totalPages ?? page));
   const savedPage = preview?.bookId === book.id && preview.page === currentPage ? preview : undefined;
   const readerNotice = pageErrors[currentPage] || indexStatus || textNote;
+  const needsText = savedPage?.source === 'unread' || savedPage?.source === 'empty';
+  useEffect(() => () => recognition.current?.abort(), [book.id,currentPage]);
+  async function recognizeCurrentPage() {
+    if (agentBusy || recognizing || !needsText) return;
+    const controller = new AbortController();
+    recognition.current = controller;
+    setRecognizing(true);
+    setTextNote('');
+    try {
+      const result = await recognizePage(book.id, currentPage, controller.signal);
+      if (!controller.signal.aborted) setPreview({...result,bookId:book.id});
+    } catch (error) {
+      if (!controller.signal.aborted) setTextNote(error instanceof Error ? error.message : '本页识别失败。');
+    } finally {
+      if (controller === recognition.current) {
+        recognition.current = null;
+        setRecognizing(false);
+      }
+    }
+  }
   useEffect(() => {
     if (!scan || scan.bookId !== book.id || scan.page !== currentPage || agentBusy) return;
     const controller = new AbortController();
     void getCachedPage(book.id,currentPage,controller.signal).then(result => {
       if (controller.signal.aborted) return;
-      if (result.source === 'unread') setTextNote('本页没有可选文字。首次按页提问时会使用本机 OCR。');
-      else {
-        setTextNote('');
-        setPreview({...result,bookId:book.id});
-      }
+      setTextNote('');
+      setPreview({...result,bookId:book.id});
     }, error => { if (!controller.signal.aborted) setTextNote('无法读取已保存的正文。' + error.message); });
     return () => controller.abort();
   }, [scan,book.id,currentPage,agentBusy]);
@@ -349,10 +368,16 @@ export default function TextbookReader({ book, agentBusy, page, navigationId, on
         </div>
         {busy && !error && <div className="reader-status" role="status"><LoaderCircle className="reader-spinner" size={25} /><strong>正在载入教材</strong><span>{loadPercent !== null ? `已载入 ${loadPercent}%` : '保留教材原有的公式与排版'}</span></div>}
         {error && <div className="reader-status reader-error" role="alert"><AlertCircle size={27} /><strong>教材没有打开</strong><span>{error}</span><button type="button" onClick={() => setRetry(value => value + 1)}><RotateCw size={15} />重新加载</button></div>}
-        {readerNotice && <div className="reader-notice" role={indexFailed || pageErrors[currentPage] ? 'alert' : 'status'}>
+        {(readerNotice || needsText) && <div className="reader-notice" role={indexFailed || pageErrors[currentPage] ? 'alert' : 'status'}>
           {readerNotice} {indexFailed && <button type="button" onClick={() => setIndexAttempt(n => n + 1)}>重试索引</button>}
+          {needsText && !indexStatus && !pageErrors[currentPage] && <>
+            {!textNote && (savedPage.source === 'empty' ? '本页已识别，未取得可用文字。' : '本页没有可选文字，首次按页提问时会使用本机 OCR。')}
+            <button type="button" disabled={agentBusy || recognizing} onClick={() => void recognizeCurrentPage()}>
+              {recognizing ? '正在识别…' : savedPage.source === 'empty' ? '重试识别' : '识别本页'}
+            </button>
+          </>}
         </div>}
-        {!readerNotice && savedPage && <div className="reader-notice reader-extract">
+        {!readerNotice && savedPage && !needsText && <div className="reader-notice reader-extract">
           <details key={book.id + '-' + currentPage}>
             <summary>第 {currentPage} 页 · {savedPage.source === 'ocr' ? '已保存 OCR 文字' : savedPage.source === 'structured' ? '已有结构化解析' : '已有文字'} · {savedPage.headingUnconfirmed ? '标题待核对 · ' : ''}查看正文</summary>
             {savedPage.outlineTitles && <p>PDF 书签　<strong>{savedPage.outlineTitles.join('、')}</strong></p>}

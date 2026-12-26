@@ -49,6 +49,13 @@ async function pageFromDisk(root, cache, index, page, signal) {
   if (recognized?.trim()) return { page, text: recognized, source: 'ocr' };
   const legacy = await existingFile(root, base + '.txt', signal);
   if (legacy?.trim()) return { page, text: legacy, source: 'legacy' };
+  // 空结果单独标记，任何一种已有正文都优先于该记录。
+  const empty = await existingFile(root, resolve(cache,page+'.empty.json'),signal);
+  if (empty) {
+    const marker = JSON.parse(empty);
+    if (marker.page !== page || marker.source !== 'empty') throw new Error('教材页识别记录无效。');
+    return {page,source:'empty',text:'',needsVisualReading:true};
+  }
 }
 
 const compactTitle = value => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
@@ -85,12 +92,12 @@ export async function cachedPage(context, page, signal = new AbortController().s
 }
 
 async function saveExtracted(root, cache, entry, signal) {
-  if (!entry.text?.trim()) return;
+  if (!entry.text?.trim() && entry.source !== 'empty') return;
   const body = JSON.stringify(entry);
   if (Buffer.byteLength(body) > pageLimit) throw new Error('单页正文过长，无法保存。');
   await checkPath(root, cache, true);
   await mkdir(cache, { recursive: true, mode: 0o700 });
-  const path = await checkPath(root, resolve(cache, entry.page + '.json'), true);
+  const path = await checkPath(root, resolve(cache, entry.page + (entry.source === 'empty' ? '.empty.json' : '.json')), true);
   const temp = resolve(cache, '.writing-' + randomUUID());
   try {
     await writeFile(temp, body, { signal, flag: 'wx', mode: 0o600 });
@@ -117,7 +124,10 @@ export async function readTextbookPages(context, params, signal = new AbortContr
   signal.throwIfAborted();
   const { pdf, cache, index } = await textbookStorage(context);
   const pages = [];
-  for (let p = start; p <= end; p++) pages.push(await pageFromDisk(root, cache, index, p, signal));
+  for (let p = start; p <= end; p++) {
+    const page = await pageFromDisk(root, cache, index, p, signal);
+    pages.push(params.retryEmpty && page?.source === 'empty' ? undefined : page);
+  }
   if (images === 'none' && pages.every(Boolean)) {
     await attachOutlineTitles(root, pages, signal);
     return { start, end, totalPages, pages };
@@ -143,7 +153,7 @@ export async function readTextbookPages(context, params, signal = new AbortContr
           const rendered = await extract(pdf, dir, page, page, 'pages', signal);
           const preview = resolve(dir, rendered.pages[0].preview);
           text = await recognizeImage(preview, language, signal, env);
-          origin = 'ocr';
+          origin = text.trim() ? 'ocr' : 'empty';
         }
         const entry = { page, text, source: origin, needsVisualReading: !text.trim() };
         if (origin === 'ocr' && language.message) entry.warning = language.message;

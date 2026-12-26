@@ -3,7 +3,7 @@ import { stat } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { requireContentType } from './http-security.mjs';
 import { indexTextbook } from './textbook-index.mjs';
-import { cachedPage } from './textbook-pages.mjs';
+import { cachedPage, readTextbookPages } from './textbook-pages.mjs';
 import {
   getStorageInfo, updateSettings, listCourses, importCourse, getState, saveState, getCoursePaths,
   updateTextbook, savePage, resolveCourseFile, listConversations, getConversation, migrateState,
@@ -178,10 +178,23 @@ export async function handleCourseApi(req, res) {
         if (req.method === 'PATCH') json(res, 200, await updateTextbook(id, await body(req)));
         else await serveFile(req, res, await resolveCourseFile(id, 'textbook.pdf'));
       } else if (match[3]) {
-        method(req, 'GET','PUT');
+        method(req, 'GET', 'PUT', 'POST');
         const page = Number(match[3]);
-        if (req.method === 'GET') json(res,200,await cachedPage(await getCoursePaths(id),page));
-        else json(res,200,await savePage(id,page,(await body(req))?.text));
+        if (req.method === 'PUT') json(res,200,await savePage(id,page,(await body(req))?.text));
+        else {
+          const paths = await getCoursePaths(id);
+          if (req.method === 'POST') {
+            if ((await body(req))?.ocr !== true) fail(400,'请选择要识别的页面。');
+            const controller = new AbortController();
+            const stop = () => controller.abort();
+            res.once('close',stop);
+            try {
+              if (res.destroyed) return true;
+              await readTextbookPages(paths,{start:page,end:page,retryEmpty:true},controller.signal);
+            } finally { res.off('close',stop); }
+          }
+          json(res,200,await cachedPage(paths,page));
+        }
       } else if (match[4]) {
         method(req, 'GET', 'HEAD');
         await serveFile(req, res, await resolveCourseFile(id, `outputs/${decode(match[4])}`));
