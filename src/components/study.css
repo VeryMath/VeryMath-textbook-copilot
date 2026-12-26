@@ -1,0 +1,21 @@
+.outline-panel .outline-switch { display: flex; }
+.outline-panel .outline-switch button { flex: 1; min-width: 0; padding-inline: 5px; }
+.book-search { display: flex; flex: 1; min-height: 0; flex-direction: column; padding: 12px; font-size: 12px; }
+.book-search form, .passage-detail>div { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.book-search input { min-width: 0; flex: 1; padding: 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--text); }
+.book-search form button { border-radius: 6px; padding: 8px; background: var(--accent); color: white; }
+.book-search p { color: var(--muted); margin: 9px 0; line-height: 1.5; }
+.book-search [role=alert] { color: var(--accent); }
+.passage-list { min-height: 0; overflow: auto; }
+.passage-list article { padding: 11px 2px; border-bottom: 1px solid var(--border); }
+.passage-result { display: block; text-align: left; width: 100%; line-height: 1.6; }
+.passage-result strong, .study-link, .answer-passages button { color: var(--accent); }
+.passage-result small { margin-left: 6px; color: var(--muted); }
+.passage-result b { display: block; }
+.passage-result span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:5; overflow:hidden; margin:4px 0; color:var(--text-secondary); white-space:pre-wrap; overflow-wrap:anywhere; }
+.passage-result:hover span, .study-link:hover { text-decoration: underline; }
+.reader-mount:has(.passage-detail) { position: relative; }
+.passage-detail { position:absolute; bottom:38px; inset-inline:12px; background:var(--surface); border:1px solid var(--border); padding:12px 16px; font-size:13px; border-radius:10px; z-index:6; box-shadow:0 6px 28px #1729451a; }
+.passage-detail p { max-height:22vh; overflow:auto; margin:8px 0; line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; }
+.answer-passages { display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:12px; color:var(--muted); margin:8px 0; }
+.answer-passages button { background:var(--accent-soft); padding:3px 7px; border-radius:4px; }

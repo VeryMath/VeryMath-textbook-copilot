@@ -111,7 +111,7 @@ export async function runSkill(
     } catch {
       throw new Error('Coding Agent 返回内容无法读取，请检查接口输出。');
     }
-    if (!event || !['progress', 'text', 'artifact', 'done', 'error'].includes(event.type)) {
+    if (!event || !['progress', 'text', 'artifact', 'sources', 'done', 'error'].includes(event.type)) {
       throw new Error('Coding Agent 返回了无法识别的内容。');
     }
     if (event.type === 'text') {

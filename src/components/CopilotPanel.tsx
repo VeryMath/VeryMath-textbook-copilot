@@ -7,6 +7,7 @@ import './scope-picker.css';
 import TaskProgress from './TaskProgress';
 import { pageRangeError } from '../../shared/page-range.mjs';
 import { getReadingScope } from '../lib/reading-scope';
+import type { Passage } from '../lib/types';
 
 const tools = [
   { id: 'textbook-parse', title: '教材解析', subtitle: '提取正文公式与图片', icon: FileText, prompt: '请解析所选范围的教材，提取正文、LaTeX 公式、图片和目录，保留对应的 PDF 页码，并保存为学习资料。' },
@@ -19,6 +20,7 @@ const tools = [
 ] as const;
 
 interface Props {
+  onPassage:(item:Passage)=>void;
   references: CourseReference[]; referenceQuestionId: number; onRemoveReference: (id: string) => void;
   book: Book; page: number; chapter?: Chapter; selectedText: string; onClearSelection: () => void; onShowTextbook: () => void;
   contextArtifact?: Artifact; onClearArtifact: () => void;
@@ -114,6 +116,8 @@ export default function CopilotPanel(props: Props) {
         {message.role === 'assistant' && <div className="message-name"><Sparkles size={14}/> Copilot</div>}
         {message.references?.length ? <div className="message-references">{message.references.map(reference => <a key={reference.id} href={reference.url} target="_blank" rel="noreferrer"><FileText size={12}/>{reference.title}</a>)}</div> : null}
         {message.content && <Markdown book={book}>{message.content}</Markdown>}
+        {message.passages?.length ? <div className="answer-passages">所用教材片段{message.passages.map(p=>
+          <button key={p.page} title={p.text} onClick={()=>props.onPassage(p)}>第 {p.page} 页</button>)}</div> : null}
         {message.status === 'running' && <TaskProgress message={message}/>}
         {(message.status === 'error' || message.status === 'stopped') && <div className="message-error"><AlertCircle size={15}/><span>{message.progress || '暂时无法完成，请稍后重试。'}</span></div>}
         {message.artifacts?.map(artifact => <button className="artifact-message" key={artifact.id} onClick={() => props.onArtifact(artifact)}><FileSliders size={18}/><span>{artifact.title}<small>点击在左侧查看</small></span><ArrowUpRight size={16}/></button>)}

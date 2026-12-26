@@ -16,6 +16,8 @@ import CourseReferences from './components/CourseReferences';
 import { useColumnWidths } from './components/ColumnResizers';
 import { useVersionUpdates } from './lib/useVersionUpdates';
 import { VersionUpdateNotice, VersionUpdateSettings } from './components/VersionUpdates';
+import BookSearch, { PassageDetail } from './components/BookSearch';
+import type { Passage } from './lib/types';
 
 type ReaderSection = 'materials' | 'mindmaps' | 'knowledge-graphs' | 'quizzes' | 'slides';
 // 独立成标签的类型不再进入「学习资料」总览。
@@ -57,6 +59,7 @@ export default function App() {
   const [outlineOpen, setOutlineOpen] = useState(() => window.innerWidth > 960);
   const columns = useColumnWidths(outlineOpen, workspace.settings ? workspace.settings.columnWidths || {} : null, widths => { void workspace.savePreferences({ columnWidths: widths }).catch(() => {}); });
   const [outlineMode, setOutlineMode] = useState('chapters');
+  const [passage,setPassage] = useState<Passage>();
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState('');
   const [mobileView, setMobileView] = useState('reader');
@@ -143,6 +146,7 @@ export default function App() {
   }, []);
   const visiblePageChanged = useCallback((bookId: string, next: number) => {
     if (activeReading.current.bookId !== bookId) return;
+    setPassage(current=>current?.page===next?current:undefined);
     setReading(current => current.page === next ? current : { ...current, page: next });
   }, [setReading]);
 
@@ -171,8 +175,19 @@ export default function App() {
 
   function goToPage(next:number) {
     if (workspace.switching || moving) return;
+    setPassage(undefined);
     setPage(Math.max(1,Math.min(next,book?.totalPages || next))); setPageNavigationId(value => value + 1); setSelectedText(''); setSelectionPages(null); setActiveTab('textbook'); setMobileView('reader');
     if(window.innerWidth<900) setOutlineOpen(false);
+  }
+  useEffect(()=>setPassage(undefined),[book?.id]);
+  function locatePassage(item:Passage,quote=false) {
+    goToPage(item.page);
+    setContextArtifactId(null);
+    setPassage(item);
+    if(quote) {
+      selectionReady(item.text,{start:item.page,end:item.page});
+      setMobileView('copilot');
+    }
   }
   function openArtifact(artifact:Artifact) { setOpenTabs(current=>current.includes(artifact.id)?current:[...current,artifact.id]); setActiveTab(artifact.id); setContextArtifactId(artifact.id); setMobileView('reader'); }
   function closeTab(id:string) {
@@ -252,6 +267,7 @@ export default function App() {
         setMessages(current=>current.map(message=>{
           if(message.id!==assistantId) return message;
           if(event.type==='progress') return {...message,progress:event.message};
+          if(event.type==='sources') return {...message,passages:event.passages};
           if(event.type==='text') return {...message,content:message.content+event.content,firstTextAt:message.firstTextAt ?? Date.now()};
           if(event.type==='artifact') return {...message,artifacts:[...(message.artifacts||[]).filter(item=>item.id!==event.artifact.id),event.artifact]};
           if(event.type==='done') return {...message,status:'done',progress:undefined,finishedAt:Date.now()};
@@ -321,7 +337,12 @@ export default function App() {
       {outlineOpen && <div className="outline-scrim" onClick={()=>setOutlineOpen(false)}/>}
       <aside id="course-outline" className="outline-panel" aria-label="教材目录">
         <div className="outline-heading"><span>课程导航</span><button className="icon-button" onClick={()=>setOutlineOpen(false)} aria-label="收起目录"><ChevronsLeft size={17}/></button></div>
-        <div className="outline-switch"><button className={outlineMode==='chapters'?'active':''} onClick={()=>setOutlineMode('chapters')}><Menu size={14}/>目录</button><button className={outlineMode==='bookmarks'?'active':''} onClick={()=>setOutlineMode('bookmarks')}><Bookmark size={13}/>书签{bookmarks.length>0 && <small>{bookmarks.length}</small>}</button></div>
+        <div className="outline-switch">
+          <button className={outlineMode==='chapters'?'active':''} onClick={()=>setOutlineMode('chapters')}><Menu size={14}/>目录</button>
+          <button className={outlineMode==='search'?'active':''} onClick={()=>setOutlineMode('search')} disabled={!book}><Search size={13}/>全文</button>
+          <button className={outlineMode==='bookmarks'?'active':''} onClick={()=>setOutlineMode('bookmarks')}><Bookmark size={13}/>书签{bookmarks.length>0 && <small>{bookmarks.length}</small>}</button>
+        </div>
+        {outlineMode==='search' && book ? <BookSearch bookId={book.id} key={book.id} onLocate={locatePassage}/> : <>
         <label className="chapter-search"><Search size={14}/><input placeholder="搜索章节…" aria-label="搜索章节" value={query} onChange={event=>setQuery(event.target.value)}/>{query && <button className="icon-button" aria-label="清除章节搜索" onClick={()=>setQuery('')}><X size={12}/></button>}</label>
         <div className="chapter-list">
           {outlineMode==='chapters' ? displayedChapters.map((item)=>{
@@ -336,6 +357,7 @@ export default function App() {
           {outlineMode==='chapters' && !displayedChapters.length && <p className="outline-empty">{query?'没有找到相关章节':'这本 PDF 暂无内置目录，可使用页码翻阅。'}</p>}
           {outlineMode==='bookmarks' && !bookmarks.length && <p className="outline-empty">点击教材右上方的书签图标，收藏想要回看的页面。</p>}
         </div>
+        </>}
         <div className="outline-bottom"><button className="icon-button" onClick={()=>setShowHelp(true)} aria-label="使用帮助"><CircleHelp size={16}/></button></div>
       </aside>
 
@@ -347,7 +369,9 @@ export default function App() {
             bookmarked={bookmarks.includes(page)} onToggleBookmark={()=>{
               setBookmarks(current=>current.includes(page)?current.filter(number=>number!==page):[...current,page]);
               setToast(bookmarks.includes(page)?'已移除书签。':`已收藏第 ${page} 页。`);
-            }}/></div>
+            }}/>
+            {passage && <PassageDetail passage={passage} onClose={()=>setPassage(undefined)} onQuote={()=>locatePassage(passage,true)}/>}
+          </div>
           <div className={`reader-mount ${activeTab==='references'?'':'hidden'}`}><CourseReferences key={book.id} book={book} busy={agentBusy || workspace.switching || moving || importing} onWorkingChange={setReferencesWorking} selected={selectedReferences} onSelect={setSelectedReferences} onAsk={()=>{setContextArtifactId(null);clearSelection();setReferenceQuestionId(value=>value+1);setMobileView('copilot');}}/></div>
           {(['materials','mindmaps','knowledge-graphs','quizzes','slides'] as ReaderSection[]).includes(activeTab as ReaderSection) && <MaterialsLibrary artifacts={artifacts} kind={sectionKind(activeTab as ReaderSection)} excludeKinds={activeTab==='materials'?Object.values(sectionKinds):undefined} book={book} onOpen={openArtifact}/>}
           {activeArtifact && <ArtifactViewer key={activeArtifact.id} artifact={activeArtifact} onPage={goToPage} book={book} onQuizAction={busy || workspace.switching || moving ? undefined : (question, answer, action) => {
@@ -360,7 +384,13 @@ export default function App() {
         </> : <div className="boot-state">{bootError ? <><BookOpen size={36}/><h2>先打开一本教材</h2><p>{bootError}</p><button className="primary-button" onClick={()=>fileInput.current?.click()}><Upload size={16}/>导入 PDF</button></> : <><LoaderCircle className="spin" size={28}/><p>正在准备你的课程空间…</p></>}</div>}
       </main>
 
-      {book && <CopilotPanel key={reading.conversationId} references={selectedReferences} referenceQuestionId={referenceQuestionId} onRemoveReference={id=>setSelectedReferences(current=>current.filter(item=>item.id!==id))} book={book} page={page} chapter={chapter} selectedText={selectedText} onClearSelection={clearSelection} onShowTextbook={()=>{setActiveTab('textbook');setMobileView('reader');}} contextArtifact={contextArtifact} onClearArtifact={()=>setContextArtifactId(null)} skills={skills} messages={messages} busy={busy || workspace.switching || moving} running={agentBusy} onSend={(id,prompt,scope,detail,template,range)=>void sendSkill(id,prompt,scope,detail,template,undefined,range)} onStop={stopTask} onReset={()=>void newConversation()} onHistory={()=>void openHistory()} onArtifact={openArtifact} onSettings={()=>setShowSettings(true)}/>}
+      {book && <CopilotPanel key={reading.conversationId} onPassage={locatePassage} references={selectedReferences}
+        referenceQuestionId={referenceQuestionId} onRemoveReference={id=>setSelectedReferences(current=>current.filter(item=>item.id!==id))}
+        book={book} page={page} chapter={chapter} selectedText={selectedText} onClearSelection={clearSelection}
+        onShowTextbook={()=>{setActiveTab('textbook');setMobileView('reader');}} contextArtifact={contextArtifact}
+        onClearArtifact={()=>setContextArtifactId(null)} skills={skills} messages={messages} busy={busy || workspace.switching || moving}
+        running={agentBusy} onSend={(id,prompt,scope,detail,template,range)=>void sendSkill(id,prompt,scope,detail,template,undefined,range)}
+        onStop={stopTask} onReset={()=>void newConversation()} onHistory={()=>void openHistory()} onArtifact={openArtifact} onSettings={()=>setShowSettings(true)}/>}
     </div>
 
     <dialog className="settings-dialog" ref={settingsDialog} onCancel={()=>setShowSettings(false)} onClick={event=>{if(event.target===event.currentTarget)setShowSettings(false);}}>

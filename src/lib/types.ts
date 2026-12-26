@@ -154,7 +154,18 @@ export type Artifact = (
   | { id: string; title: string; kind: 'video' | 'file'; url: string; filename?: string }
 ) & { source?: ArtifactSource };
 
+export interface Passage {
+  page:number;
+  start:number;
+  end:number;
+  title:string;
+  text:string;
+  source:string;
+  match:'text'|'title'|'semantic';
+}
+
 export type SkillEvent =
+  | { type:'sources'; passages:Passage[] }
   | { type: 'progress'; message: string }
   | { type: 'text'; content: string }
   | { type: 'artifact'; artifact: Artifact }
@@ -162,6 +173,7 @@ export type SkillEvent =
   | { type: 'error'; message: string };
 
 export interface Message {
+  passages?: Passage[];
   id: string;
   role: 'user' | 'assistant';
   content: string;

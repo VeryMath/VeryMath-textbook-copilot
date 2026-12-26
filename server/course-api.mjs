@@ -4,6 +4,7 @@ import { extname } from 'node:path';
 import { requireContentType } from './http-security.mjs';
 import { indexTextbook } from './textbook-index.mjs';
 import { cachedPage, readTextbookPages } from './textbook-pages.mjs';
+import { findPassages, searchProgress, startSearchIndex } from './learning/search.mjs';
 import {
   getStorageInfo, updateSettings, listCourses, importCourse, getState, saveState, getCoursePaths,
   updateTextbook, savePage, resolveCourseFile, listConversations, getConversation, migrateState,
@@ -162,7 +163,7 @@ export async function handleCourseApi(req, res) {
         json(res, 200, await updateMindmapNode(decode(nodeMatch[1]), decode(nodeMatch[2]), decode(nodeMatch[3]), await body(req)));
         return true;
       }
-      const match = /^\/api\/courses\/([^/]+)\/(state|textbook|text-index|pages\/(\d+)|outputs\/(.+)|conversations(?:\/([^/]+))?|migrate)$/.exec(path);
+      const match = /^\/api\/courses\/([^/]+)\/(state|textbook|text-index|search|pages\/(\d+)|outputs\/(.+)|conversations(?:\/([^/]+))?|migrate)$/.exec(path);
       if (!match) fail(404, '没有找到这个课程接口。');
       const id = decode(match[1]);
       const action = match[2];
@@ -172,7 +173,21 @@ export async function handleCourseApi(req, res) {
       } else if (action === 'text-index') {
         method(req, 'POST');
         const paths = await getCoursePaths(id);
-        json(res, 200, await indexTextbook(paths));
+        const index=await indexTextbook(paths);
+        json(res,200,index);
+        void startSearchIndex({...paths,totalPages:index.totalPages}).catch(error=>console.error('教材检索索引未完成',error.message));
+      } else if (action==='search') {
+        method(req,'GET','POST');
+        const paths=await getCoursePaths(id);
+        if (req.method==='GET') json(res,200,searchProgress(paths));
+        else {
+          const {query,range}=await body(req);
+          const progress=searchProgress(paths);
+          if(progress.phase==='error') fail(422,progress.message);
+          if(progress.phase==='idle') void startSearchIndex(paths).catch(error=>console.error('检索索引未完成',error.message));
+          const hits=await findPassages(paths,query,{range});
+          json(res,200,{hits,progress:searchProgress(paths)});
+        }
       } else if (action === 'textbook') {
         method(req, 'GET', 'HEAD', 'PATCH');
         if (req.method === 'PATCH') json(res, 200, await updateTextbook(id, await body(req)));

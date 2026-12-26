@@ -162,7 +162,7 @@ async function runAgent(req, res, request, status, started) {
       outputUrl: (filename) => outputUrl(request.book.id, filename),
     })) {
       let event = rawEvent;
-      if (!event || !['progress', 'text', 'artifact', 'done', 'error'].includes(event.type)) {
+      if (!event || !['progress', 'text', 'artifact', 'sources', 'done', 'error'].includes(event.type)) {
         throw new Error('Coding Agent 返回了无法识别的内容。');
       }
       if (event.type === 'done') {

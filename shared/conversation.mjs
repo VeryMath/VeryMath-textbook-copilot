@@ -26,5 +26,7 @@ export function answerMode(request) {
   if (request.referenceIds?.length || request.artifact || material.test(request.prompt)) return 'agent';
   if (['none', 'page', 'selection'].includes(request.scope)) return 'answer';
   if (request.scope === 'range' && request.pageRange.end - request.pageRange.start < 4) return 'answer';
+  if (['book','chapter','section','range'].includes(request.scope)
+      && request.prompt.length<=1500 && !/总结|概括|梳理|逐页|所有|全部|逐章|汇总|通读|综述|summari[sz]e|overview|every page/i.test(request.prompt)) return 'answer';
   return 'agent';
 }

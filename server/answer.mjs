@@ -1,5 +1,10 @@
 import { answerMode } from '../shared/conversation.mjs';
 import { readTextbookPages } from './textbook-pages.mjs';
+import { findPassages, prepareSearch, searchProgress } from './learning/search.mjs';
+import { getReadingScope } from '../shared/reading-scope.mjs';
+import { checkPath } from './course-files.mjs';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 
 const instructions = [
   '你是课程学习助手。直接回答用户当前的问题，遵守指定的语言、格式和长度。公式用 Markdown 数学公式表示。',
@@ -21,7 +26,26 @@ export async function buildAnswerContext(request, context) {
   ] };
   const material = {};
   if (request.scope === 'selection') material.selectedText = request.selectedText;
-  if (request.scope === 'page' || request.scope === 'range') {
+  const retrieve = ['book','chapter','section'].includes(request.scope)
+    || request.scope === 'range' && request.pageRange.end-request.pageRange.start>=4;
+  if (retrieve) {
+    let range=request.pageRange;
+    if (request.scope==='chapter' || request.scope==='section') {
+      const file=await checkPath(context.courseDir,resolve(context.courseDir,'textbook/outline.json'));
+      const current=getReadingScope(JSON.parse(await readFile(file,'utf8')),request.page,context.totalPages);
+      range=request.scope==='chapter'?current.chapterRange:current.sectionRange;
+      if (!range) throw new Error('目录无法确定本轮范围，请指定页码。');
+    }
+    await context.onProgress?.('正在本机检索选定范围内的原文…');
+    const status=searchProgress(context);
+    if(status.phase==='error') throw new Error(status.message);
+    if(status.phase==='idle') await prepareSearch(context,{range,signal:context.signal});
+    material.passages=await findPassages(context,request.prompt,{range,limit:5,signal:context.signal});
+    if(!material.passages.length) throw new Error(status.phase==='indexing'
+      ? '索引仍在准备，当前未找到相关内容。可先选择当前页。' : '未找到相关原文。请核对范围或先在阅读器识别扫描页。');
+    material.indexing=status.phase==='indexing';
+    material.range=range ?? {start:1,end:context.totalPages};
+  } else if (request.scope === 'page' || request.scope === 'range') {
     const range = request.pageRange ?? { start: request.page, end: request.page };
     if (range.start === range.end && request.pageText.trim()) {
       material.pages = [{ page: range.start, text: request.pageText, source: 'text' }];
@@ -35,13 +59,15 @@ export async function buildAnswerContext(request, context) {
   const history = request.history;
   const content = `${request.prompt}${reference}`;
   if (content.length > 64000) throw new Error('本次问题与教材文字超过 64000 字符，请缩小范围或选中相关文字。');
-  return { systemPrompt: instructions, messages: [{
+  const prompt = retrieve ? instructions + '\n只提供了检索命中的片段，不能推断已阅读全部范围。按具体 PDF 页码引用，无法确定时注明证据不足。' : instructions;
+  return { systemPrompt: prompt, passages:material.passages, messages: [{
     role: 'user', content: `${content}${history.length ? '\n历史问答（JSON）\n' + JSON.stringify(history) : ''}`, timestamp: Date.now(),
   }] };
 }
 
 export async function* streamAnswer(request, context, modelRuntime, model) {
-  const transcript = await buildAnswerContext(request, context);
+  const {passages,...transcript} = await buildAnswerContext(request, context);
+  if (passages) yield {type:'sources',passages};
   context.signal.throwIfAborted();
   yield { type: 'progress', message: '正在生成回答…' };
   context.signal.throwIfAborted();

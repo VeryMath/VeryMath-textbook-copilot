@@ -9,6 +9,8 @@ import { getStorageInfo, disposeReferenceExtractions } from './course-store.mjs'
 import { createLocalAccess } from './http-security.mjs';
 import { stopTextbookIndexes } from './textbook-index.mjs';
 import { stopAllRuns } from './run-control.mjs';
+import { stopLearningWorkers } from './learning/worker.mjs';
+import { stopSearchIndexes } from './learning/search.mjs';
 
 const distPath = resolve(fileURLToPath(new URL('../dist/', import.meta.url)));
 const access = createLocalAccess();
@@ -88,6 +90,8 @@ function shutdown() {
   if (closing) return;
   closing = true;
   stopAllRuns();
+  stopSearchIndexes();
+  stopLearningWorkers();
   disposeAgent();
   stopTextbookIndexes();
   disposeReferenceExtractions();
