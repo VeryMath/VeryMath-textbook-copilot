@@ -1,4 +1,5 @@
 import type { Artifact, Book, Chapter, ConversationInfo, CourseReference, Message, PersonalSettings, ReadingState, ReferenceSearchResult, StorageInfo } from './types';
+import type { Passage, CheckResult, StudyTask } from './types';
 
 const coursePath = (courseId: string) => `/api/courses/${encodeURIComponent(courseId)}`;
 
@@ -30,6 +31,40 @@ async function getJson<T>(path: string, options?: RequestInit): Promise<T> {
 }
 
 const jsonBody = (value: unknown): RequestInit => ({ headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
+
+export function checkMath(input:Record<string,unknown>,signal:AbortSignal):Promise<CheckResult>{
+  return getJson('/api/math/check',{method:'POST',...jsonBody(input),signal});
+}
+export function checkQuizAnswer(id:string,artifactId:string,questionId:string,answer:string):Promise<CheckResult>{
+  return getJson(coursePath(id)+'/check-answer',{method:'POST',...jsonBody({artifactId,questionId,answer})});
+}
+
+export interface IndexState {phase:'idle'|'indexing'|'ready'|'error'; page?:number;end?:number;pages?:number;message?:string}
+export function bookSearchStatus(id:string,signal:AbortSignal):Promise<IndexState>{
+  return getJson(`${coursePath(id)}/search`,{signal});
+}
+export function listTasks(id:string,signal:AbortSignal):Promise<StudyTask[]>{
+  return getJson(coursePath(id)+'/tasks',{signal});
+}
+
+export type FormulaRegion = {x:number;y:number;width:number;height:number};
+export type FormulaRecord = {
+  id:string;page:number;draft:string;latex:string|null;complete:boolean;revision:number;
+  preview?:string;rect:FormulaRegion;
+};
+export const formulaImageUrl=(courseId:string,id:string)=>coursePath(courseId)+'/formulas/'+encodeURIComponent(id)+'/image';
+export function listFormulas(courseId:string,page:number,signal:AbortSignal):Promise<FormulaRecord[]> {
+  return getJson(coursePath(courseId)+'/formulas?page='+page,{signal});
+}
+export function readFormula(courseId:string,page:number,rect:FormulaRegion,signal:AbortSignal):Promise<FormulaRecord> {
+  return getJson(coursePath(courseId)+'/formulas',{method:'POST',...jsonBody({page,rect}),signal});
+}
+export function confirmFormula(courseId:string,record:FormulaRecord,latex:string|null):Promise<FormulaRecord> {
+  return getJson(coursePath(courseId)+'/formulas/'+record.id,{method:'PUT',...jsonBody({latex,revision:record.revision})});
+}
+export function searchBook(id:string,query:string,signal:AbortSignal):Promise<{hits:Passage[];progress:IndexState}>{
+  return getJson(`${coursePath(id)}/search`,{method:'POST',...jsonBody({query}),signal});
+}
 
 export function getStorageInfo(signal?: AbortSignal): Promise<StorageInfo> {
   return getJson('/api/storage', { signal });
@@ -71,6 +106,10 @@ export async function getCourseState(courseId: string, signal?: AbortSignal): Pr
   return { ...state, messages: state.messages.map(stopPreviousMessage) };
 }
 
+export function indexTextbook(courseId: string, signal: AbortSignal): Promise<{ totalPages: number; textPages: number }> {
+  return getJson(`${coursePath(courseId)}/text-index`, { method: 'POST', signal });
+}
+
 export async function saveCourseState(courseId: string, state: ReadingState, options: { keepalive?: boolean } = {}): Promise<void> {
   const body = JSON.stringify(state);
   if (options.keepalive && new TextEncoder().encode(body).length > 64 * 1024) {
@@ -95,6 +134,18 @@ export async function saveBookMetadata(courseId: string, data: { totalPages: num
 
 export async function savePageText(courseId: string, page: number, text: string): Promise<void> {
   await request(`${coursePath(courseId)}/pages/${page}`, { method: 'PUT', ...jsonBody({ text }) });
+}
+
+export type CachedPage = {
+  page:number; source:'text'|'ocr'|'structured'|'legacy'|'unread'|'empty'; text:string;
+  outlineTitles?: string[]; headingUnconfirmed?: boolean;
+};
+export function getCachedPage(courseId: string, page: number, signal: AbortSignal): Promise<CachedPage> {
+  return getJson(`${coursePath(courseId)}/pages/${page}`, { signal });
+}
+
+export function recognizePage(courseId: string, page: number, signal: AbortSignal): Promise<CachedPage> {
+  return getJson(`${coursePath(courseId)}/pages/${page}`, { method:'POST', ...jsonBody({ocr:true}), signal });
 }
 
 export function editMindmapNode(courseId: string, artifactId: string, nodeId: string, userText: string): Promise<Artifact> {

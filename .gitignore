@@ -14,5 +14,6 @@ release/
 /docs/personal-storage-plan.md
 /docs/demo-a.md
 /.course-copilot/
-
 .verification/
+/.local-checks/
+/models/

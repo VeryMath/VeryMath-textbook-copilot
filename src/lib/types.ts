@@ -117,6 +117,8 @@ export interface SkillInfo {
 }
 
 export interface SkillRequest {
+  resumeId?:string;
+  requestId?: string;
   skillId: SkillId;
   book: { id: string; title: string; filename: string; totalPages?: number; local?: boolean };
   chapter?: Chapter;
@@ -132,8 +134,21 @@ export interface SkillRequest {
   referenceIds?: string[];
   history: { role: 'user' | 'assistant'; content: string }[];
 }
+export interface StudyTask {
+  id:string; skillId:SkillId;scope:Scope;page:number;pageRange?:PageRange;attempts:number;
+  prompt:string;updated:string;references:number;status:string;planned:boolean;
+  items:{id:string;kind:string;title:string;done:boolean}[];
+}
 
+export interface CheckResult {
+  status:'verified'|'contradicted'|'unverified';
+  summary:string;
+  evidence?:{point?:Record<string,string>;actual?:string;claimed?:string;objective?:string;active?:number[];marginSquared?:string;residual?:string;
+    solution?:string[];multipliers?:string[];svm?:boolean};
+}
 export interface QuizQuestion {
+  mathCheck?: {kind:'derivative'|'identity'|'value';expression:string;variable?:string;at?:Record<string,string>};
+  verification?: CheckResult;
   id: string;
   prompt: string;
   knowledgePoint?: string;
@@ -153,7 +168,18 @@ export type Artifact = (
   | { id: string; title: string; kind: 'video' | 'file'; url: string; filename?: string }
 ) & { source?: ArtifactSource };
 
+export interface Passage {
+  page:number;
+  start:number;
+  end:number;
+  title:string;
+  text:string;
+  source:string;
+  match:'text'|'title'|'semantic';
+}
+
 export type SkillEvent =
+  | { type:'sources'; passages:Passage[]; partialIndex?:boolean }
   | { type: 'progress'; message: string }
   | { type: 'text'; content: string }
   | { type: 'artifact'; artifact: Artifact }
@@ -161,12 +187,19 @@ export type SkillEvent =
   | { type: 'error'; message: string };
 
 export interface Message {
+  partialIndex?: boolean;
+  passages?: Passage[];
   id: string;
   role: 'user' | 'assistant';
   content: string;
   references?: Pick<CourseReference, 'id' | 'title' | 'url'>[];
   skillId?: SkillId;
+  scope?: Scope;
+  page?: number;
+  pageRange?: PageRange;
   startedAt?: number;
+  firstTextAt?: number;
+  finishedAt?: number;
   status?: 'running' | 'done' | 'error' | 'stopped';
   progress?: string;
   artifacts?: Artifact[];

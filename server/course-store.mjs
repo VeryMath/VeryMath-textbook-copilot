@@ -1,10 +1,16 @@
 import { pageRangeError } from '../shared/page-range.mjs';
+import { getReadingScope } from '../shared/reading-scope.mjs';
+import { validateOutputFile } from './validate-output.mjs';
+import { checkQuizConditions } from './quiz-conditions.mjs';
+import { reviewQuiz } from './learning/quiz-check.mjs';
+import {pageChanged} from './learning/index-changes.mjs';
 import { chmod, copyFile, cp, lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { normalizeMindmapNode } from '../shared/mindmap-text.mjs';
 import { validateKnowledgeGraph } from '../skills/knowledge-graph/scripts/validate-knowledge-graph.mjs';
 import { slideTemplates } from './slide-templates.mjs';
@@ -279,9 +285,9 @@ export async function importCourse(stream, filename, legacyId) {
 }
 
 export async function getCoursePaths(id) {
-  const { courseDir, totalPages } = await courseRecord(id);
+  const { courseDir, totalPages, sha256 } = await courseRecord(id);
   return {
-    courseDir, totalPages, textbookPath: await safePath(courseDir, 'textbook.pdf'),
+    id, courseDir, totalPages, sha256, textbookPath: await safePath(courseDir, 'textbook.pdf'),
     textbookDir: await safePath(courseDir, 'textbook'), outputsDir: await safePath(courseDir, 'outputs'),
   };
 }
@@ -622,10 +628,9 @@ async function writeArtifact(record, artifact, options = {}) {
   recordName(artifact.id);
   const path = await safePath(record.courseDir, 'outputs', BUILD_ARTIFACTS, `result-${recordName(artifact.id)}.json`);
   const snapshot = [...(generationSnapshots.get(record.id) || [])].find(items => items.has(artifact.id));
-  if (options.preserveExisting) {
-    const rawExisting = snapshot?.get(artifact.id) ?? await readJson(path);
-    if (rawExisting !== undefined) return normalizeArtifact(record, rawExisting, { historicalRead: true });
-  }
+  const rawExisting = snapshot?.get(artifact.id) ?? await readJson(path);
+  if (rawExisting && rawExisting.kind !== artifact.kind) fail(409, '该编号已有其他类型的资料，已保留原件。');
+  if (options.preserveExisting && rawExisting !== undefined) return normalizeArtifact(record, rawExisting, { historicalRead: true });
   const result = normalizeArtifact(record, artifact, options);
   const urls = [result.url, ...(result.kind === 'slides' ? [result.sourceUrl, ...(result.chapters || []).map(chapter => chapter.url)] : [])].filter(Boolean);
   for (const url of new Set(urls)) {
@@ -655,6 +660,7 @@ async function writeArtifact(record, artifact, options = {}) {
       } catch (error) { if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error; }
     }
     if (!present) fail(400, '生成文件不存在，请先让 Coding Agent 将文件写入当前课程的 outputs 文件夹。');
+    if (!options.historicalRead) await validateOutputFile(target);
     await chmod(target, 0o600);
   }
   await writeJson(path, result);
@@ -673,32 +679,10 @@ function sourceForRequest(request, outline) {
   const chapters = (Array.isArray(outline) ? outline : []).filter(item => object(item)
     && typeof item.id === 'string' && item.id.trim() && positive(item.page)
     && Number.isInteger(item.level) && item.level >= 0);
-  let chapterIndex = -1;
-  chapters.forEach((item, index) => {
-    if (item.level === 0 && item.page <= source.page
-        && (chapterIndex < 0 || item.page >= chapters[chapterIndex].page)) chapterIndex = index;
-  });
-  const requestedIndex = chapters.findIndex(item => item.id === request.chapter?.id && item.page <= source.page);
-  // 请求里的目录 ID 表示用户选定的范围；级别和父子关系仍取自本课程的真实目录。
-  if (source.scope === 'chapter' && chapters[requestedIndex]?.level === 0) chapterIndex = requestedIndex;
-  if (source.scope === 'section' && chapters[requestedIndex]?.level === 1) {
-    chapterIndex = -1;
-    for (let index = requestedIndex - 1; index >= 0; index--) {
-      if (chapters[index].level === 0) { chapterIndex = index; break; }
-    }
-  }
-  let sectionIndex = -1;
-  if (chapterIndex >= 0) {
-    source.chapterId = chapters[chapterIndex].id;
-    for (let index = chapterIndex + 1; index < chapters.length; index++) {
-      const item = chapters[index];
-      if (item.level === 0) break;
-      if (item.level === 1 && item.page >= chapters[chapterIndex].page && item.page <= source.page
-          && (sectionIndex < 0 || item.page >= chapters[sectionIndex].page)) sectionIndex = index;
-    }
-  }
-  if (source.scope === 'section' && chapters[requestedIndex]?.level === 1) sectionIndex = requestedIndex;
-  if (source.scope !== 'chapter' && sectionIndex >= 0) source.sectionId = chapters[sectionIndex].id;
+  if (source.scope === 'none') return source;
+  const { chapter, section } = getReadingScope(chapters, source.page);
+  if (chapter) source.chapterId = chapter.id;
+  if (source.scope !== 'chapter' && section) source.sectionId = section.id;
   return source;
 }
 
@@ -758,8 +742,12 @@ export async function createGeneratedArtifactSaver(id, request) {
           return generated;
         }) } : artifact;
       const result = normalizeArtifact(record, incoming);
+      if (result.kind === 'quiz') {
+        checkQuizConditions(request.prompt, result.questions);
+        await reviewQuiz(result.questions);
+      }
       delete result.source;
-      if (source?.scope === 'range' && !['mindmap', 'knowledge-graph'].includes(result.kind)) result.source = { ...source };
+      if (source && !['mindmap', 'knowledge-graph'].includes(result.kind)) result.source = { ...source };
       if (result.kind === 'knowledge-graph') {
         // Only new generations require v2; legacy files stay readable as they are.
         try { validateKnowledgeGraph(result, result.id, record.totalPages, { requireV2: true }); }
@@ -923,6 +911,10 @@ async function stateFor(record) {
 export async function getState(id) { return stateFor(await courseRecord(id)); }
 
 async function saveMessages(record, conversationId, messages, extra = {}) {
+  const previous = await conversationFor(record, conversationId);
+  if (previous && isDeepStrictEqual(messages, previous.messages)
+      && Object.entries(extra).every(([key,value]) => isDeepStrictEqual(previous[key], value))) return;
+  if (!previous && messages.length === 0 && !Object.keys(extra).length) return;
   const normalized = [];
   for (const message of validMessages(messages)) {
     const artifacts = [];
@@ -930,7 +922,7 @@ async function saveMessages(record, conversationId, messages, extra = {}) {
     normalized.push({ ...message, ...(message.artifacts ? { artifacts } : {}) });
   }
   await writeJson(resolve(record.courseDir, 'conversations', `${recordName(conversationId)}.json`), {
-    id: conversationId, messages: normalized, updatedAt: new Date().toISOString(), ...extra,
+    ...previous, id: conversationId, messages: normalized, updatedAt: new Date().toISOString(), ...extra,
   });
 }
 
@@ -942,7 +934,11 @@ export async function saveState(id, value) {
     if (!Array.isArray(value.artifacts || [])) fail(400, '生成结果列表格式不正确。');
     for (const artifact of value.artifacts || []) await writeArtifact(record, artifact, { preserveExisting: true });
     await saveMessages(record, reading.conversationId, value.messages || []);
-    await writeJson(resolve(record.courseDir, 'reading.json'), { ...reading, updatedAt: new Date().toISOString() });
+    const file = resolve(record.courseDir, 'reading.json');
+    const previous = await readJson(file, {});
+    if (!isDeepStrictEqual(readingValues(previous, record.initialPage), reading)) {
+      await writeJson(file, { ...previous, ...reading, updatedAt: new Date().toISOString() });
+    }
     return stateFor(record);
   });
 }
@@ -977,18 +973,35 @@ export async function updateTextbook(id, value) {
       && Number.isInteger(chapter.level) && chapter.level >= 0))) fail(400, '教材目录格式不正确。');
   return serial(id, async () => {
     const latest = await readJson(resolve(record.courseDir, 'textbook/course.json'));
-    if (value.totalPages !== undefined) latest.totalPages = value.totalPages;
-    if (value.chapters !== undefined) await writeJson(resolve(record.courseDir, 'textbook/outline.json'), value.chapters);
-    await writeJson(resolve(record.courseDir, 'textbook/course.json'), latest);
+    const outline = resolve(record.courseDir, 'textbook/outline.json');
+    if (value.chapters !== undefined) {
+      const previous=await readJson(outline,[]);
+      if(!isDeepStrictEqual(value.chapters,previous)){
+        await writeJson(outline,value.chapters);
+        for (const item of [...previous,...value.chapters]) pageChanged(record.courseDir,item.page);
+      }
+    }
+    if (value.totalPages !== undefined && latest.totalPages !== value.totalPages) {
+      latest.totalPages = value.totalPages;
+      await writeJson(resolve(record.courseDir, 'textbook/course.json'), latest);
+    }
     return bookFrom({ ...latest, courseDir: record.courseDir });
   });
 }
 
 export async function savePage(id, page, text) {
-  if (!positive(page) || typeof text !== 'string') fail(400, '教材页码或正文格式不正确。');
+  if (!positive(page) || typeof text !== 'string' || !text.trim() || Buffer.byteLength(text) > 1024 * 1024) fail(400, '教材页码或正文格式不正确。');
   const record = await courseRecord(id);
+  if (record.totalPages && page > record.totalPages) fail(400, '页码超出教材范围。');
   return serial(id, async () => {
-    await writeFile(resolve(record.courseDir, 'textbook/pages', `${page}.txt`), text);
+    const file = await safePath(record.courseDir, 'textbook/pages', `${page}.txt`);
+    let savedText;
+    try { savedText = await readFile(file, 'utf8'); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    if (savedText !== text) {
+      await writeFile(file, text);
+      pageChanged(record.courseDir,page);
+    }
     return { saved: true };
   });
 }

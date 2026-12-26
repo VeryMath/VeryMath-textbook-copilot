@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookMarked, BookOpen, Bookmark, Check, ChevronDown, ChevronRight, ChevronsLeft, FileText, FolderOpen, Network, Waypoints, LibraryBig, LoaderCircle, Menu, PanelLeft, Plus, Presentation, Search, Settings2, Sparkles, Upload, X, CircleHelp, History, AlertCircle } from 'lucide-react';
 import type { Artifact, Book, Chapter, ConversationInfo, CourseReference, Message, PageRange, ReadingState, Scope, SkillId, SkillInfo } from './lib/types';
-import { getAgentStatus, getSkills, runSkill, skillsFromStatus, type AgentStatus } from './lib/skill-client';
+import { getAgentStatus, runSkill, stopSkill, skillsFromStatus, type AgentStatus } from './lib/skill-client';
 import { editMindmapNode, getConversation, listConversations, saveBookMetadata, savePageText, uploadBook } from './lib/storage';
 import { useCourseWorkspace } from './lib/useCourseWorkspace';
 import { pageRangeError } from '../shared/page-range.mjs';
+import { historyForRequest } from '../shared/conversation.mjs';
 import { getReadingScope } from './lib/reading-scope';
 import type { SetStateAction } from 'react';
 import TextbookReader from './components/TextbookReader';
@@ -13,6 +14,13 @@ import ArtifactViewer, { MaterialsLibrary } from './components/ArtifactViewer';
 import AgentConnection from './components/AgentConnection';
 import CourseReferences from './components/CourseReferences';
 import { useColumnWidths } from './components/ColumnResizers';
+import { useVersionUpdates } from './lib/useVersionUpdates';
+import { VersionUpdateNotice, VersionUpdateSettings } from './components/VersionUpdates';
+import BookSearch, { PassageDetail } from './components/BookSearch';
+import MathCheck from './components/MathCheck';
+import StudyTasks from './components/StudyTasks';
+import type { StudyTask } from './lib/types';
+import type { Passage } from './lib/types';
 
 type ReaderSection = 'materials' | 'mindmaps' | 'knowledge-graphs' | 'quizzes' | 'slides';
 // 独立成标签的类型不再进入「学习资料」总览。
@@ -27,6 +35,7 @@ function sectionKind(section: ReaderSection): SectionKind | undefined {
 
 export default function App() {
   const workspace = useCourseWorkspace();
+  const updates = useVersionUpdates();
   const { book, setBook, courses, setCourses, reading, setReading, bootError } = workspace;
   const { page, bookmarks, messages, artifacts } = reading;
   const updateReading = useCallback(<K extends keyof ReadingState>(key: K, value: SetStateAction<ReadingState[K]>) => {
@@ -39,7 +48,7 @@ export default function App() {
   const [agentStatus, setAgentStatus] = useState<AgentStatus | null>(null);
   const [moving, setMoving] = useState(false);
   const [skills, setSkills] = useState<SkillInfo[]>([]);
-  const [pageText, setPageText] = useState('');
+  const [pageContent, setPageContent] = useState<{ bookId: string; page: number; text: string }>();
   const [pageNavigationId, setPageNavigationId] = useState(0);
   const activeReading = useRef({ bookId: book?.id, page });
   activeReading.current = { bookId: book?.id, page };
@@ -53,6 +62,7 @@ export default function App() {
   const [outlineOpen, setOutlineOpen] = useState(() => window.innerWidth > 960);
   const columns = useColumnWidths(outlineOpen, workspace.settings ? workspace.settings.columnWidths || {} : null, widths => { void workspace.savePreferences({ columnWidths: widths }).catch(() => {}); });
   const [outlineMode, setOutlineMode] = useState('chapters');
+  const [passage,setPassage] = useState<Passage>();
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState('');
   const [mobileView, setMobileView] = useState('reader');
@@ -67,6 +77,7 @@ export default function App() {
   const [importing, setImporting] = useState(false);
   const [toast, setToast] = useState('');
   const controller = useRef<AbortController | null>(null);
+  const stopping = useRef<Promise<void> | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const settingsDialog = useRef<HTMLDialogElement>(null);
   const booksDialog = useRef<HTMLDialogElement>(null);
@@ -81,12 +92,14 @@ export default function App() {
 
   useEffect(() => {
     const abort = new AbortController();
-    getSkills(abort.signal).then(setSkills).catch(() => {});
-    getAgentStatus(abort.signal).then(setAgentStatus).catch(() => {});
+    getAgentStatus(abort.signal).then(status => {
+      setAgentStatus(status);
+      setSkills(skillsFromStatus(status));
+    }).catch(error => { if (!abort.signal.aborted) setToast(error.message); });
     return () => { abort.abort(); controller.current?.abort(); };
   }, []);
   useEffect(() => {
-    setSelectedReferences([]); setOpenTabs([]); setActiveTab('textbook'); setContextArtifactId(null); setSelectedText(''); setSelectionPages(null); setPageText(''); setQuery('');
+    setSelectedReferences([]); setOpenTabs([]); setActiveTab('textbook'); setContextArtifactId(null); setSelectedText(''); setSelectionPages(null); setPageContent(undefined); setQuery('');
     setCollapsed(new Set(book?.chapters.filter(item => item.level === 0).slice(1).map(item => item.id) || []));
   }, [book?.id]);
   useEffect(() => { if (!toast) return; const timer=setTimeout(()=>setToast(''),5000); return ()=>clearTimeout(timer); }, [toast]);
@@ -131,11 +144,12 @@ export default function App() {
   }, [book?.id, setBook, setCourses]);
   const textReady = useCallback((bookId: string, pageNumber: number, text: string) => {
     if (activeReading.current.bookId !== bookId) return;
-    if (activeReading.current.page === pageNumber) setPageText(text);
+    if (activeReading.current.page === pageNumber) setPageContent({ bookId, page: pageNumber, text });
     if (text) void savePageText(bookId, pageNumber, text).catch(error => setToast(error.message));
   }, []);
   const visiblePageChanged = useCallback((bookId: string, next: number) => {
     if (activeReading.current.bookId !== bookId) return;
+    setPassage(current=>current?.page===next?current:undefined);
     setReading(current => current.page === next ? current : { ...current, page: next });
   }, [setReading]);
 
@@ -164,8 +178,19 @@ export default function App() {
 
   function goToPage(next:number) {
     if (workspace.switching || moving) return;
+    setPassage(undefined);
     setPage(Math.max(1,Math.min(next,book?.totalPages || next))); setPageNavigationId(value => value + 1); setSelectedText(''); setSelectionPages(null); setActiveTab('textbook'); setMobileView('reader');
     if(window.innerWidth<900) setOutlineOpen(false);
+  }
+  useEffect(()=>setPassage(undefined),[book?.id]);
+  function locatePassage(item:Passage,quote=false) {
+    goToPage(item.page);
+    setContextArtifactId(null);
+    setPassage(item);
+    if(quote) {
+      selectionReady(item.text,{start:item.page,end:item.page});
+      setMobileView('copilot');
+    }
   }
   function openArtifact(artifact:Artifact) { setOpenTabs(current=>current.includes(artifact.id)?current:[...current,artifact.id]); setActiveTab(artifact.id); setContextArtifactId(artifact.id); setMobileView('reader'); }
   function closeTab(id:string) {
@@ -177,7 +202,13 @@ export default function App() {
       setMobileView('reader');
     }
   }
-  function stopTask() { controller.current?.abort(); controller.current=null; setBusy(false); setMessages(current=>current.map(message=>message.status==='running'?{...message,status:'stopped',progress:'已停止。你可以调整要求后重新发送。'}:message)); }
+  function stopTask() {
+    const running = messages.at(-1);
+    if (running?.status !== 'running' || !controller.current || controller.current.signal.aborted) return;
+    setMessages(current => current.map(message => message.id === running.id ? {...message,progress:'正在停止任务…'} : message));
+    stopping.current = stopSkill(running.id);
+    controller.current.abort();
+  }
   function clearSelection() { setSelectedText(''); setSelectionPages(null); window.getSelection()?.removeAllRanges(); }
 
   async function editNode(artifactId: string, nodeId: string, userText: string) {
@@ -195,31 +226,42 @@ export default function App() {
     setToast('补充文字已保存。');
   }
 
-  async function sendSkill(skillId:SkillId,prompt:string,scope:Scope,knowledgeGraphDetail?:'overview'|'detailed',templateId?:string, artifactOverride?:Artifact, pageRange?:PageRange) {
+  async function sendSkill(skillId:SkillId,prompt:string,scope:Scope,knowledgeGraphDetail?:'overview'|'detailed',templateId?:string, artifactOverride?:Artifact, pageRange?:PageRange,resume?:StudyTask) {
     if(!book || busy || workspace.switching || conversationChanging.current) return;
     if (scope === 'range') {
       const error = pageRangeError(pageRange, book.totalPages);
       if (error) { setToast(error); return; }
     }
-    if (scope === 'selection' && !selectedText.trim()) { setToast('请先在教材上拖选文字，或改用指定页码。'); return; }
+    if (!resume && scope === 'selection' && !selectedText.trim()) { setToast('请先在教材上拖选文字，或改用指定页码。'); return; }
     const quotePages = selectedText ? selectionPages : null;
     const quotedPages = scope === 'selection' ? quotePages : null;
-    const requestPage = scope === 'none' ? 1 : scope === 'range' ? pageRange!.start : artifactOverride?.source?.page ?? quotedPages?.start ?? page;
-    const readingScope = getReadingScope(book.chapters, requestPage);
+    const requestPage = resume?.page ?? (scope === 'none' ? 1 : scope === 'range' ? pageRange!.start : artifactOverride?.source?.page ?? quotedPages?.start ?? page);
+    const readingScope = getReadingScope(book.chapters, requestPage, book.totalPages);
     const requestChapter = scope === 'none' ? undefined : scope === 'section' ? readingScope.section
       : scope === 'chapter' ? readingScope.chapter
       : book.chapters.filter(item => item.page <= requestPage).at(-1);
     const quote = quotePages ? '引用来自 PDF 第 ' + quotePages.start + (quotePages.end === quotePages.start ? '' : '–' + quotePages.end) + ' 页：\n' + selectedText : selectedText;
     const requestedArtifact = artifactOverride ?? contextArtifact;
     const textbookTask = ['slides', 'mindmap', 'knowledge-graph', 'video'].some(kind => kind === skillId || kind === requestedArtifact?.kind);
-    const references = textbookTask ? [] : selectedReferences;
+    const references = textbookTask || resume ? [] : selectedReferences;
+    const referenceIds = references.map(item => item.id);
+    const pageText = scope !== 'none' && scope !== 'selection' && pageContent?.bookId === book.id
+      && pageContent.page === requestPage ? pageContent.text : '';
     const abort=new AbortController(); controller.current=abort; setBusy(true);
     setMobileView('copilot');
     const userId=crypto.randomUUID(), assistantId=crypto.randomUUID();
     const submittedPrompt = scope === 'range' ? `【教材 PDF 第 ${pageRange!.start}–${pageRange!.end} 页】\n${prompt}` : prompt;
-    setMessages(current=>[...current,{id:userId,role:'user',content:submittedPrompt,skillId,references:references.map(({id,title,url})=>({id,title,url}))},{id:assistantId,role:'assistant',content:'',skillId,status:'running',startedAt:Date.now(),progress:'请求已发送，正在准备课程任务…'}]);
+    setMessages(current=>[...current,{id:userId,role:'user',content:submittedPrompt,skillId,scope,page:requestPage,pageRange,
+      references:references.map(({id,title,url})=>({id,title,url}))},{id:assistantId,role:'assistant',content:'',skillId,status:'running',startedAt:Date.now(),progress:'请求已发送，正在准备课程任务…'}]);
     try {
-      await runSkill({skillId,referenceIds:references.map(item=>item.id),...(skillId==='slides' && templateId ? {templateId} : {}),book:{id:book.id,title:book.title,filename:book.filename,totalPages:book.totalPages,local:book.local},chapter:requestChapter,page:requestPage,scope,...(scope==='range'?{pageRange}:{}),...(skillId==='knowledge-graph'?{knowledgeGraphDetail:knowledgeGraphDetail||'overview'}:{}),selectedText:!artifactOverride && scope==='selection'?quote:'',pageText:scope!=='none' && requestPage===page?pageText:'',prompt,artifact:requestedArtifact,history:messages.filter(message=>message.status!=='error' && message.status!=='stopped').map(({role,content})=>({role,content}))},event=>{
+      await runSkill({
+        requestId:assistantId, resumeId:resume?.id, skillId, referenceIds, ...(skillId==='slides' && templateId ? {templateId} : {}),
+        book:{id:book.id,title:book.title,filename:book.filename,totalPages:book.totalPages,local:book.local},
+        chapter:requestChapter, page:requestPage, scope, ...(scope==='range'?{pageRange}:{}),
+        ...(skillId==='knowledge-graph'?{knowledgeGraphDetail:knowledgeGraphDetail||'overview'}:{}),
+        selectedText:!artifactOverride && scope==='selection'?quote:'', pageText, prompt, artifact:requestedArtifact,
+        history:historyForRequest(messages, referenceIds),
+      },event=>{
         if(abort.signal.aborted || controller.current!==abort) return;
         if(event.type==='artifact') {
           const artifact=event.artifact;
@@ -228,16 +270,29 @@ export default function App() {
         setMessages(current=>current.map(message=>{
           if(message.id!==assistantId) return message;
           if(event.type==='progress') return {...message,progress:event.message};
-          if(event.type==='text') return {...message,content:message.content+event.content};
+          if(event.type==='sources') return {...message,passages:event.passages,partialIndex:event.partialIndex};
+          if(event.type==='text') return {...message,content:message.content+event.content,firstTextAt:message.firstTextAt ?? Date.now()};
           if(event.type==='artifact') return {...message,artifacts:[...(message.artifacts||[]).filter(item=>item.id!==event.artifact.id),event.artifact]};
-          if(event.type==='done') return {...message,status:'done',progress:undefined};
-          if(event.type==='error') return {...message,status:'error',progress:event.message};
+          if(event.type==='done') return {...message,status:'done',progress:undefined,finishedAt:Date.now()};
+          if(event.type==='error') return {...message,status:'error',progress:event.message,finishedAt:Date.now()};
           return message;
         }));
       },abort.signal);
     } catch(error) {
       if(!abort.signal.aborted && controller.current===abort) setMessages(current=>current.map(message=>message.id===assistantId?{...message,status:'error',progress:error instanceof Error?error.message:'学习工具暂时无法连接。'}:message));
-    } finally { if(controller.current===abort) {controller.current=null;setBusy(false);} }
+    } finally {
+      if (controller.current === abort) {
+        if (abort.signal.aborted && stopping.current) {
+          let progress = '任务已停止。已保存的资料可以继续查看。';
+          try { await stopping.current; }
+          catch (error) { progress = '连接已中断，服务端未确认停止。' + (error instanceof Error ? error.message : ''); }
+          setMessages(current => current.map(message => message.id === assistantId ? {...message,status:'stopped',progress,finishedAt:Date.now()} : message));
+          stopping.current = null;
+        }
+        controller.current=null;
+        setBusy(false);
+      }
+    }
   }
 
   async function importBook(file?: File) {
@@ -276,6 +331,7 @@ export default function App() {
       <input ref={fileInput} type="file" accept="application/pdf,.pdf" hidden onChange={event=>void importBook(event.target.files?.[0])}/>
     </header>
 
+    <VersionUpdateNotice updates={updates}/>
     {(workspace.saveError || workspace.warnings.length > 0) && <div className="storage-warning" role="alert"><AlertCircle size={16}/><span>{workspace.saveError || workspace.warnings.join(' ')}</span>{workspace.saveError && <button onClick={() => void workspace.flush().catch(() => {})}>重试保存</button>}</div>}
     <nav className="mobile-tabs" aria-label="切换工作区域"><button className={mobileView==='reader'?'active':''} onClick={()=>setMobileView('reader')}><BookOpen size={16}/>教材阅读</button><button className={mobileView==='copilot'?'active':''} onClick={()=>setMobileView('copilot')}><Sparkles size={16}/>Copilot</button></nav>
 
@@ -284,7 +340,12 @@ export default function App() {
       {outlineOpen && <div className="outline-scrim" onClick={()=>setOutlineOpen(false)}/>}
       <aside id="course-outline" className="outline-panel" aria-label="教材目录">
         <div className="outline-heading"><span>课程导航</span><button className="icon-button" onClick={()=>setOutlineOpen(false)} aria-label="收起目录"><ChevronsLeft size={17}/></button></div>
-        <div className="outline-switch"><button className={outlineMode==='chapters'?'active':''} onClick={()=>setOutlineMode('chapters')}><Menu size={14}/>目录</button><button className={outlineMode==='bookmarks'?'active':''} onClick={()=>setOutlineMode('bookmarks')}><Bookmark size={13}/>书签{bookmarks.length>0 && <small>{bookmarks.length}</small>}</button></div>
+        <div className="outline-switch">
+          <button className={outlineMode==='chapters'?'active':''} onClick={()=>setOutlineMode('chapters')}><Menu size={14}/>目录</button>
+          <button className={outlineMode==='search'?'active':''} onClick={()=>setOutlineMode('search')} disabled={!book}><Search size={13}/>全文</button>
+          <button className={outlineMode==='bookmarks'?'active':''} onClick={()=>setOutlineMode('bookmarks')}><Bookmark size={13}/>书签{bookmarks.length>0 && <small>{bookmarks.length}</small>}</button>
+        </div>
+        {outlineMode==='search' && book ? <BookSearch bookId={book.id} key={book.id} onLocate={locatePassage}/> : <>
         <label className="chapter-search"><Search size={14}/><input placeholder="搜索章节…" aria-label="搜索章节" value={query} onChange={event=>setQuery(event.target.value)}/>{query && <button className="icon-button" aria-label="清除章节搜索" onClick={()=>setQuery('')}><X size={12}/></button>}</label>
         <div className="chapter-list">
           {outlineMode==='chapters' ? displayedChapters.map((item)=>{
@@ -299,12 +360,26 @@ export default function App() {
           {outlineMode==='chapters' && !displayedChapters.length && <p className="outline-empty">{query?'没有找到相关章节':'这本 PDF 暂无内置目录，可使用页码翻阅。'}</p>}
           {outlineMode==='bookmarks' && !bookmarks.length && <p className="outline-empty">点击教材右上方的书签图标，收藏想要回看的页面。</p>}
         </div>
-        <div className="outline-bottom"><button className="icon-button" onClick={()=>setShowHelp(true)} aria-label="使用帮助"><CircleHelp size={16}/></button></div>
+        </>}
+        <div className="outline-bottom">
+          <MathCheck/>
+          {book && <StudyTasks key={book.id} bookId={book.id} busy={busy||moving||workspace.switching} artifacts={artifacts} onOpen={openArtifact}
+            onResume={task=>void sendSkill(task.skillId,'继续制作 · '+task.prompt,task.scope,undefined,undefined,undefined,task.pageRange,task)}/>}
+          <button className="icon-button" onClick={()=>setShowHelp(true)} aria-label="使用帮助"><CircleHelp size={16}/></button>
+        </div>
       </aside>
 
       <main id="course-reading" className="reading-panel">
         {book ? <>
-          <div className={`reader-mount ${activeTab==='textbook'?'':'hidden'}`}><TextbookReader book={book} page={page} navigationId={pageNavigationId} onPageChange={goToPage} onVisiblePageChange={visiblePageChanged} onDocumentReady={documentReady} onTextChange={textReady} onSelectionChange={selectionReady} bookmarked={bookmarks.includes(page)} onToggleBookmark={()=>{setBookmarks(current=>current.includes(page)?current.filter(number=>number!==page):[...current,page]);setToast(bookmarks.includes(page)?'已移除书签。':`已收藏第 ${page} 页。`);}}/></div>
+          <div className={`reader-mount ${activeTab==='textbook'?'':'hidden'}`}><TextbookReader book={book} agentBusy={agentBusy}
+            page={page} navigationId={pageNavigationId} onPageChange={goToPage} onVisiblePageChange={visiblePageChanged}
+            onDocumentReady={documentReady} onTextChange={textReady} onSelectionChange={selectionReady}
+            bookmarked={bookmarks.includes(page)} onToggleBookmark={()=>{
+              setBookmarks(current=>current.includes(page)?current.filter(number=>number!==page):[...current,page]);
+              setToast(bookmarks.includes(page)?'已移除书签。':`已收藏第 ${page} 页。`);
+            }}/>
+            {passage && <PassageDetail passage={passage} onClose={()=>setPassage(undefined)} onQuote={()=>locatePassage(passage,true)}/>}
+          </div>
           <div className={`reader-mount ${activeTab==='references'?'':'hidden'}`}><CourseReferences key={book.id} book={book} busy={agentBusy || workspace.switching || moving || importing} onWorkingChange={setReferencesWorking} selected={selectedReferences} onSelect={setSelectedReferences} onAsk={()=>{setContextArtifactId(null);clearSelection();setReferenceQuestionId(value=>value+1);setMobileView('copilot');}}/></div>
           {(['materials','mindmaps','knowledge-graphs','quizzes','slides'] as ReaderSection[]).includes(activeTab as ReaderSection) && <MaterialsLibrary artifacts={artifacts} kind={sectionKind(activeTab as ReaderSection)} excludeKinds={activeTab==='materials'?Object.values(sectionKinds):undefined} book={book} onOpen={openArtifact}/>}
           {activeArtifact && <ArtifactViewer key={activeArtifact.id} artifact={activeArtifact} onPage={goToPage} book={book} onQuizAction={busy || workspace.switching || moving ? undefined : (question, answer, action) => {
@@ -317,7 +392,13 @@ export default function App() {
         </> : <div className="boot-state">{bootError ? <><BookOpen size={36}/><h2>先打开一本教材</h2><p>{bootError}</p><button className="primary-button" onClick={()=>fileInput.current?.click()}><Upload size={16}/>导入 PDF</button></> : <><LoaderCircle className="spin" size={28}/><p>正在准备你的课程空间…</p></>}</div>}
       </main>
 
-      {book && <CopilotPanel references={selectedReferences} referenceQuestionId={referenceQuestionId} onRemoveReference={id=>setSelectedReferences(current=>current.filter(item=>item.id!==id))} book={book} page={page} chapter={chapter} selectedText={selectedText} onClearSelection={clearSelection} onShowTextbook={()=>{setActiveTab('textbook');setMobileView('reader');}} contextArtifact={contextArtifact} onClearArtifact={()=>setContextArtifactId(null)} skills={skills} messages={messages} busy={busy || workspace.switching || moving} running={agentBusy} onSend={(id,prompt,scope,detail,template,range)=>void sendSkill(id,prompt,scope,detail,template,undefined,range)} onStop={stopTask} onReset={()=>void newConversation()} onHistory={()=>void openHistory()} onArtifact={openArtifact} onSettings={()=>setShowSettings(true)}/>}
+      {book && <CopilotPanel key={reading.conversationId} onPassage={locatePassage} references={selectedReferences}
+        referenceQuestionId={referenceQuestionId} onRemoveReference={id=>setSelectedReferences(current=>current.filter(item=>item.id!==id))}
+        book={book} page={page} chapter={chapter} selectedText={selectedText} onClearSelection={clearSelection}
+        onShowTextbook={()=>{setActiveTab('textbook');setMobileView('reader');}} contextArtifact={contextArtifact}
+        onClearArtifact={()=>setContextArtifactId(null)} skills={skills} messages={messages} busy={busy || workspace.switching || moving}
+        running={agentBusy} onSend={(id,prompt,scope,detail,template,range)=>void sendSkill(id,prompt,scope,detail,template,undefined,range)}
+        onStop={stopTask} onReset={()=>void newConversation()} onHistory={()=>void openHistory()} onArtifact={openArtifact} onSettings={()=>setShowSettings(true)}/>}
     </div>
 
     <dialog className="settings-dialog" ref={settingsDialog} onCancel={()=>setShowSettings(false)} onClick={event=>{if(event.target===event.currentTarget)setShowSettings(false);}}>
@@ -325,6 +406,7 @@ export default function App() {
       <div className="dialog-body"><span className="eyebrow">YOUR COURSE ASSISTANT</span><h2>连接你的课程助手</h2>
         <p className="dialog-intro">接上本机 Agent，让它陪你读教材、回答问题、制作学习资料。</p>
         <AgentConnection status={agentStatus} active={showSettings} busy={busy} onChange={updateAgentStatus}/>
+        <VersionUpdateSettings updates={updates}/>
         <section className="storage-location"><h3><FolderOpen size={17}/>个人数据目录</h3><code>{workspace.directory || '正在读取保存位置…'}</code><p>教材、阅读记录、对话和生成资料保存在这里。连接设置也保存在这个文件夹里。</p></section>
       </div>
     </dialog>

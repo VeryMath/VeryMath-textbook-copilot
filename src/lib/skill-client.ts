@@ -38,8 +38,8 @@ export function getSkills(signal?: AbortSignal): Promise<SkillInfo[]> {
   return getJson('/api/skills', signal);
 }
 
-export function getAgentStatus(signal?: AbortSignal): Promise<AgentStatus> {
-  return getJson('/api/agent/status', signal);
+export function getAgentStatus(signal?: AbortSignal, checkLatex = false): Promise<AgentStatus> {
+  return getJson(checkLatex ? '/api/agent/status?latex=check' : '/api/agent/status', signal);
 }
 
 async function agentAction(action: string, value: unknown = {}, method = 'POST'): Promise<AgentStatus> {
@@ -67,6 +67,14 @@ export function skillsFromStatus(status: AgentStatus): SkillInfo[] {
   ];
 }
 
+export async function stopSkill(requestId: string): Promise<void> {
+  const response = await fetch('/api/agent/stop', {
+    method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ requestId }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) throw await responseError(response);
+}
+
 export async function runSkill(
   request: SkillRequest,
   onEvent: (event: SkillEvent) => void,
@@ -74,7 +82,7 @@ export async function runSkill(
 ): Promise<void> {
   const response = await fetch('/api/agent/run', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request), signal,
+    body: JSON.stringify(request.resumeId ? {book:{id:request.book.id},resumeId:request.resumeId,requestId:request.requestId} : request), signal,
   });
   if (!response.ok) throw await responseError(response);
   if (!response.body) throw new Error('没有收到 Coding Agent 返回的内容。');
@@ -103,7 +111,7 @@ export async function runSkill(
     } catch {
       throw new Error('Coding Agent 返回内容无法读取，请检查接口输出。');
     }
-    if (!event || !['progress', 'text', 'artifact', 'done', 'error'].includes(event.type)) {
+    if (!event || !['progress', 'text', 'artifact', 'sources', 'done', 'error'].includes(event.type)) {
       throw new Error('Coding Agent 返回了无法识别的内容。');
     }
     if (event.type === 'text') {

@@ -1,8 +1,15 @@
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { extname } from 'node:path';
+import { requireContentType } from './http-security.mjs';
+import { indexTextbook } from './textbook-index.mjs';
+import { cachedPage, readTextbookPages } from './textbook-pages.mjs';
+import { findPassages, searchProgress, beginBackgroundSearch } from './learning/search.mjs';
+import { recognizeRegion, reviewFormula, formulasForPage, formulaImage } from './learning/formulas.mjs';
+import { checkQuestion } from './learning/quiz-check.mjs';
+import { listTasks } from './learning/tasks.mjs';
 import {
-  getStorageInfo, updateSettings, listCourses, importCourse, getState, saveState,
+  getStorageInfo, updateSettings, listCourses, importCourse, getState, saveState, getCoursePaths,
   updateTextbook, savePage, resolveCourseFile, listConversations, getConversation, migrateState,
   updateMindmapNode, listReferences, importReference, updateReference, deleteReference, getReferenceFile,
   startReferenceExtraction, searchReferences,
@@ -22,7 +29,7 @@ function decode(value) {
 }
 
 function body(req) {
-  if (!req.headers['content-type']?.includes('application/json')) fail(415, '请以 JSON 格式发送请求。');
+  requireContentType(req, 'application/json');
   return new Promise((accept, reject) => {
     let size = 0;
     let failed = false;
@@ -60,6 +67,9 @@ async function serveFile(req, res, path, filename) {
     const disposition = /\.(pdf|txt|md|png|jpe?g|webp)$/i.test(filename) ? 'inline' : 'attachment';
     headers['Content-Disposition'] = `${disposition}; filename*=UTF-8''${encodeURIComponent(filename).replace(/['()*]/g, char => `%${char.charCodeAt(0).toString(16)}`)}`;
     headers['Content-Security-Policy'] = "sandbox; default-src 'none'";
+  }
+  if (extname(path).toLowerCase() === '.svg') {
+    headers['Content-Security-Policy'] = "sandbox; default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
   }
   let start = 0;
   let end = info.size - 1;
@@ -102,12 +112,61 @@ export async function handleCourseApi(req, res) {
       method(req, 'GET', 'POST');
       if (req.method === 'GET') json(res, 200, await listCourses());
       else {
-        if (!req.headers['content-type']?.includes('application/pdf')) fail(415, '请上传 PDF 文件。');
+        requireContentType(req, 'application/pdf');
         if (Number(req.headers['content-length']) > 100 * 1024 * 1024) { req.resume(); fail(413, '教材超过了 100 MB，请压缩 PDF 后重试。'); }
         const filename = decode(typeof req.headers['x-filename'] === 'string' ? req.headers['x-filename'] : '教材.pdf');
         json(res, 201, await importCourse(req, filename, url.searchParams.get('legacyId') ?? undefined));
       }
     } else {
+      const tasksMatch = /^\/api\/courses\/([^/]+)\/tasks$/.exec(path);
+      if(tasksMatch) {
+        method(req,'GET');
+        json(res,200,await listTasks(await getCoursePaths(decode(tasksMatch[1]))));
+        return true;
+      }
+      const answerMatch = /^\/api\/courses\/([^/]+)\/check-answer$/.exec(path);
+      if(answerMatch) {
+        method(req,'POST');
+        const input=await body(req);
+        const state=await getState(decode(answerMatch[1]));
+        const quiz=state.artifacts.find(a=>a.kind==='quiz' && a.id===input?.artifactId);
+        const question=quiz?.questions.find(q=>q.id===input.questionId);
+        if(!question) fail(404,'当前课程不存在这道题。');
+        json(res,200,await checkQuestion(question,input.answer,AbortSignal.timeout(12000)));
+        return true;
+      }
+      const formulaMatch = /^\/api\/courses\/([^/]+)\/formulas(?:\/([a-f0-9-]{36})(\/image)?)?$/.exec(path);
+      if (formulaMatch) {
+        const paths=await getCoursePaths(decode(formulaMatch[1]));
+        const id=formulaMatch[2];
+        const cancel=new AbortController();
+        const stop=()=>cancel.abort();
+        const signal=AbortSignal.any([cancel.signal,AbortSignal.timeout(90000)]);
+        res.once('close',stop);
+        try {
+          if (res.destroyed) return true;
+          if (formulaMatch[3]) {
+            method(req,'GET');
+            const image=await formulaImage(paths,id,signal);
+            res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'no-store','Content-Length':image.length});
+            res.end(image);
+          } else if (id) {
+            method(req,'PUT');
+            json(res,200,await reviewFormula(paths,id,await body(req)));
+          } else if (req.method==='GET') {
+            json(res,200,await formulasForPage(paths,Number(url.searchParams.get('page'))));
+          } else {
+            method(req,'POST');
+            const input=await body(req);
+            json(res,201,await recognizeRegion(paths,input?.page,input?.rect,signal));
+          }
+        } catch (error) {
+          if(cancel.signal.aborted) return true;
+          if (error.status) throw error;
+          fail(422,'公式处理未完成。'+error.message);
+        } finally { res.off('close',stop); }
+        return true;
+      }
       const searchMatch = /^\/api\/courses\/([^/]+)\/references\/search$/.exec(path);
       if (searchMatch) {
         method(req, 'GET');
@@ -132,6 +191,7 @@ export async function handleCourseApi(req, res) {
           if (req.method === 'GET') json(res, 200, await listReferences(id));
           else {
             try {
+              requireContentType(req, 'application/octet-stream');
               if (Number(req.headers['content-length']) > 100 * 1024 * 1024) fail(413, '单份辅助资料最大 100 MiB（104857600 字节）。');
               const filename = decode(typeof req.headers['x-filename'] === 'string' ? req.headers['x-filename'] : '');
               const reference = await importReference(id, req, filename);
@@ -155,21 +215,53 @@ export async function handleCourseApi(req, res) {
         json(res, 200, await updateMindmapNode(decode(nodeMatch[1]), decode(nodeMatch[2]), decode(nodeMatch[3]), await body(req)));
         return true;
       }
-      const match = /^\/api\/courses\/([^/]+)\/(state|textbook|pages\/(\d+)|outputs\/(.+)|conversations(?:\/([^/]+))?|migrate)$/.exec(path);
+      const match = /^\/api\/courses\/([^/]+)\/(state|textbook|text-index|search|pages\/(\d+)|outputs\/(.+)|conversations(?:\/([^/]+))?|migrate)$/.exec(path);
       if (!match) fail(404, '没有找到这个课程接口。');
       const id = decode(match[1]);
       const action = match[2];
       if (action === 'state') {
         method(req, 'GET', 'PUT');
         json(res, 200, req.method === 'GET' ? await getState(id) : await saveState(id, await body(req)));
+      } else if (action === 'text-index') {
+        method(req, 'POST');
+        const paths = await getCoursePaths(id);
+        const index=await indexTextbook(paths);
+        json(res,200,index);
+        beginBackgroundSearch({...paths,totalPages:index.totalPages});
+      } else if (action==='search') {
+        method(req,'GET','POST');
+        const paths=await getCoursePaths(id);
+        if (req.method==='GET') json(res,200,searchProgress(paths));
+        else {
+          const {query,range}=await body(req);
+          const progress=searchProgress(paths);
+          if(progress.phase==='error') fail(422,progress.message);
+          if(progress.phase==='idle') beginBackgroundSearch(paths);
+          const hits=await findPassages(paths,query,{range});
+          json(res,200,{hits,progress:searchProgress(paths)});
+        }
       } else if (action === 'textbook') {
         method(req, 'GET', 'HEAD', 'PATCH');
         if (req.method === 'PATCH') json(res, 200, await updateTextbook(id, await body(req)));
         else await serveFile(req, res, await resolveCourseFile(id, 'textbook.pdf'));
       } else if (match[3]) {
-        method(req, 'PUT');
-        const value = await body(req);
-        json(res, 200, await savePage(id, Number(match[3]), value?.text));
+        method(req, 'GET', 'PUT', 'POST');
+        const page = Number(match[3]);
+        if (req.method === 'PUT') json(res,200,await savePage(id,page,(await body(req))?.text));
+        else {
+          const paths = await getCoursePaths(id);
+          if (req.method === 'POST') {
+            if ((await body(req))?.ocr !== true) fail(400,'请选择要识别的页面。');
+            const controller = new AbortController();
+            const stop = () => controller.abort();
+            res.once('close',stop);
+            try {
+              if (res.destroyed) return true;
+              await readTextbookPages(paths,{start:page,end:page,retryEmpty:true},controller.signal);
+            } finally { res.off('close',stop); }
+          }
+          json(res,200,await cachedPage(paths,page));
+        }
       } else if (match[4]) {
         method(req, 'GET', 'HEAD');
         await serveFile(req, res, await resolveCourseFile(id, `outputs/${decode(match[4])}`));

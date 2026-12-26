@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, BookOpen, Check, ChevronDown, ClipboardList, CornerDownLeft, FileSliders, FileText, MessageCircle, Network, Plus, Quote, Sparkles, Square, Video, Waypoints, X, ArrowUpRight, AlertCircle, History } from 'lucide-react';
+import { ArrowUp, BookOpen, Check, ChevronDown, ClipboardList, CornerDownLeft, FileSliders, FileText, MessageCircle, Network, Plus, Quote, Sparkles, Square, Waypoints, X, ArrowUpRight, AlertCircle, History } from 'lucide-react';
 import type { Artifact, Book, Chapter, CourseReference, KnowledgeGraphDetail, Message, PageRange, Scope, SkillId, SkillInfo } from '../lib/types';
 import Markdown from './Markdown';
 import './slide-template-picker.css';
 import './scope-picker.css';
 import TaskProgress from './TaskProgress';
 import { pageRangeError } from '../../shared/page-range.mjs';
+import { getReadingScope } from '../lib/reading-scope';
+import type { Passage } from '../lib/types';
 
 const tools = [
   { id: 'textbook-parse', title: '教材解析', subtitle: '提取正文公式与图片', icon: FileText, prompt: '请解析所选范围的教材，提取正文、LaTeX 公式、图片和目录，保留对应的 PDF 页码，并保存为学习资料。' },
@@ -14,11 +16,11 @@ const tools = [
   { id: 'mindmap', title: '思维导图', subtitle: '梳理章节脉络', icon: Waypoints, prompt: '请将当前内容整理为层次清晰的思维导图。' },
   { id: 'knowledge-graph', title: '知识图谱', subtitle: '发现知识间的联系', icon: Network, prompt: '请梳理当前内容中的知识点，以及它们之间的关系。' },
   { id: 'slides', title: '生成课件', subtitle: '把知识变成课件', icon: FileSliders, prompt: '请根据当前内容生成适合课堂讲解的课件。' },
-  { id: 'video', title: '讲解视频', subtitle: '跟着讲解学一遍', icon: Video, prompt: '请为当前内容生成讲解视频。' },
   { id: 'chat', title: '自由问答', subtitle: '聊聊你的疑问', icon: MessageCircle, prompt: '' },
 ] as const;
 
 interface Props {
+  onPassage:(item:Passage)=>void;
   references: CourseReference[]; referenceQuestionId: number; onRemoveReference: (id: string) => void;
   book: Book; page: number; chapter?: Chapter; selectedText: string; onClearSelection: () => void; onShowTextbook: () => void;
   contextArtifact?: Artifact; onClearArtifact: () => void;
@@ -45,7 +47,12 @@ export default function CopilotPanel(props: Props) {
   const currentScope = scope;
   const pageRange = { start: Number(rangeStart), end: Number(rangeEnd) };
   const rangeError = currentScope === 'range' ? pageRangeError(pageRange, book.totalPages) : '';
-  const scopeError = rangeError || (currentScope === 'selection' && !selectedText ? '请先在教材上拖选文字，或改用“指定页码”。' : '');
+  const reading = getReadingScope(book.chapters, page, book.totalPages);
+  const byOutline = currentScope === 'chapter' || currentScope === 'section';
+  const target = currentScope === 'chapter' ? reading.chapter : reading.section;
+  const pages = currentScope === 'chapter' ? reading.chapterRange : reading.sectionRange;
+  const scopeError = rangeError || (byOutline && !pages ? '目录未提供这个范围，请选择指定页码。' : '')
+    || (currentScope === 'selection' && !selectedText ? '请先在教材上拖选文字，或改用“指定页码”。' : '');
   const textbookTask = ['slides', 'mindmap', 'knowledge-graph', 'video'].includes(activeSkill)
     || ['slides', 'mindmap', 'knowledge-graph', 'video'].includes(contextArtifact?.kind || '');
 
@@ -77,6 +84,7 @@ export default function CopilotPanel(props: Props) {
     if (!prompt.trim() || busy || scopeError) return;
     props.onSend(activeSkill, prompt.trim(), currentScope, activeSkill === 'knowledge-graph' ? knowledgeGraphDetail : undefined, activeSkill === 'slides' ? templateId || undefined : undefined, currentScope === 'range' ? pageRange : undefined);
     setPrompt('');
+    setActiveSkill('chat');
     setToolsOpen(false);
   }
 
@@ -108,6 +116,8 @@ export default function CopilotPanel(props: Props) {
         {message.role === 'assistant' && <div className="message-name"><Sparkles size={14}/> Copilot</div>}
         {message.references?.length ? <div className="message-references">{message.references.map(reference => <a key={reference.id} href={reference.url} target="_blank" rel="noreferrer"><FileText size={12}/>{reference.title}</a>)}</div> : null}
         {message.content && <Markdown book={book}>{message.content}</Markdown>}
+        {message.passages?.length ? <div className="answer-passages">{message.partialIndex?'本次仅检索已处理页面':'所用教材片段'}{message.passages.map(p=>
+          <button key={p.page} title={p.text} onClick={()=>props.onPassage(p)}>第 {p.page} 页</button>)}</div> : null}
         {message.status === 'running' && <TaskProgress message={message}/>}
         {(message.status === 'error' || message.status === 'stopped') && <div className="message-error"><AlertCircle size={15}/><span>{message.progress || '暂时无法完成，请稍后重试。'}</span></div>}
         {message.artifacts?.map(artifact => <button className="artifact-message" key={artifact.id} onClick={() => props.onArtifact(artifact)}><FileSliders size={18}/><span>{artifact.title}<small>点击在左侧查看</small></span><ArrowUpRight size={16}/></button>)}
@@ -137,7 +147,9 @@ export default function CopilotPanel(props: Props) {
           <p id="page-range-note" className={rangeError ? 'scope-error' : ''} role={rangeError ? 'alert' : undefined}>{rangeError || `将处理第 ${pageRange.start}–${pageRange.end} 页，共 ${pageRange.end-pageRange.start+1} 页（PDF 页序，不是书内页码）。`}</p>
         </fieldset>}
         {currentScope === 'selection' && !selectedText && <div className="selection-help"><p>在教材上拖选文字即可引用。连续多页或扫描教材，请用“指定页码”。</p><button className="text-button" onClick={props.onShowTextbook}>去教材选文字</button><button className="text-button" onClick={()=>setScope('range')}>改用指定页码</button></div>}
-        {currentScope === 'page' && <p className="scope-summary">本轮范围：PDF 第 {page} 页</p>}
+        {byOutline && <p className="scope-summary" role="status">{scopeError || `${target?.title} · PDF 第 ${pages?.start}–${pages?.end} 页`}</p>}
+        {currentScope === 'page' && <p className="scope-summary">本轮使用 PDF 第 {page} 页</p>}
+        {currentScope === 'none' && <p className="scope-summary">本轮不附加教材页面</p>}
         <textarea ref={input} value={prompt} onChange={event => setPrompt(event.target.value)} placeholder={activeSkill === 'chat' ? '关于这本教材，你想了解什么？' : '补充你的要求…'} aria-label="向 Copilot 输入要求" rows={3} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit(); } }}/>
         <div className="composer-bottom"><span><CornerDownLeft size={12}/> 发送 <i>·</i> Shift + Enter 换行</span>{props.running ? <button className="send-button" onClick={props.onStop} aria-label="停止任务"><Square size={15} fill="currentColor"/></button> : <button className="send-button" onClick={submit} disabled={busy || !prompt.trim() || Boolean(scopeError)} aria-label="发送要求" title={selectedInfo?.available ? '发送要求' : '此功能尚待接入'}><ArrowUp size={19}/></button>}</div>
       </div>

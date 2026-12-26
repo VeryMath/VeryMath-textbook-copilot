@@ -2,6 +2,9 @@ import { useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, BookOpen, Lightbulb, MessageCircle, RotateCcw } from 'lucide-react';
 import type { Artifact, Book, QuizQuestion } from '../lib/types';
 import Markdown from './Markdown';
+import type { CheckResult } from '../lib/types';
+import { checkQuizAnswer } from '../lib/storage';
+import { CheckFeedback } from './MathCheck';
 import './quiz.css';
 
 export type QuizAction = (question: QuizQuestion, answer: string, action: 'feedback' | 'variation') => void;
@@ -15,6 +18,7 @@ export default function QuizView({ artifact, book, onPage, onAction }: {
   onAction?: QuizAction;
 }) {
   const [index, setIndex] = useState(0);
+  const [check,setCheck]=useState<{id:string;answer:string;result?:CheckResult;error?:string}>();
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const heading = useRef<HTMLHeadingElement>(null);
   const question = artifact.questions[index];
@@ -22,6 +26,16 @@ export default function QuizView({ artifact, book, onPage, onAction }: {
   const draft = drafts[question.id] || emptyDraft;
   const hints = question.hints || [];
   const hasSolution = Boolean(question.answer?.trim() || question.explanation?.trim());
+  const currentCheck=check?.id===question.id && check.answer===draft.answer ? check : undefined;
+  async function verifyAnswer() {
+    if (!book) return;
+    const id=question.id, answer=draft.answer;
+    setCheck({id,answer});
+    try {
+      const result=await checkQuizAnswer(book.id,artifact.id,id,answer);
+      setCheck({id,answer,result});
+    } catch(error) {setCheck({id,answer,error:(error as Error).message});}
+  }
   function update(patch: Partial<Draft>) {
     setDrafts(current => ({ ...current, [question.id]: { ...(current[question.id] || emptyDraft), ...patch } }));
   }
@@ -43,16 +57,21 @@ export default function QuizView({ artifact, book, onPage, onAction }: {
       </div>
       {draft.hints > 0 && <div className="quiz-hints" aria-live="polite">{hints.slice(0, draft.hints).map((hint, position) => <div key={position}><span>提示 {position + 1}</span><Markdown book={book}>{hint}</Markdown></div>)}</div>}
       <div className="quiz-actions">
+        {book && question.mathCheck && <button className="study-action" onClick={()=>void verifyAnswer()}
+          disabled={!draft.answer.trim()||!!currentCheck&&!currentCheck.result&&!currentCheck.error}>本机核验作答</button>}
         <button className="primary-button" disabled={!onAction || !draft.answer.trim()} onClick={() => { onAction?.(question, draft.answer, 'feedback'); update({ sent: true }); }}><MessageCircle size={16}/>请 Copilot 反馈</button>
         {hints.length > 0 && <button className="text-button" disabled={draft.hints >= hints.length} onClick={() => update({ hints: draft.hints + 1 })}><Lightbulb size={16}/>{draft.hints >= hints.length ? '提示已全部展开' : draft.hints ? '再给一点提示' : '给一点提示'}</button>}
         {hasSolution && <button className="text-button" aria-expanded={draft.revealed} onClick={() => update({ revealed: !draft.revealed })}>{draft.revealed ? '收起答案与解析' : '查看答案与解析'}</button>}
       </div>
+      {currentCheck?.result && <CheckFeedback result={currentCheck.result}/>}
+      {currentCheck?.error && <p role="alert">{currentCheck.error}</p>}
+      {draft.revealed && question.verification && <div><strong>参考答案的算式核验</strong><CheckFeedback result={question.verification}/></div>}
       {draft.sent && <p className="quiz-notice" role="status">已发送，请在 Copilot 对话中查看反馈或继续追问。</p>}
       {!onAction && <p className="quiz-notice">请等待当前任务完成后再提交作答。</p>}
       {draft.revealed && hasSolution && <section className="quiz-solution"><h3>参考答案与解析</h3>{question.answer && <Markdown book={book}>{question.answer}</Markdown>}{question.explanation && <Markdown book={book}>{question.explanation}</Markdown>}</section>}
       {(draft.revealed || draft.sent) && <button className="text-button quiz-variation" disabled={!onAction} onClick={() => onAction?.(question, draft.answer, 'variation')}><RotateCcw size={15}/>针对这道题再练一道</button>}
     </article>
     <div className="quiz-footer"><button className="text-button" disabled={index === 0} onClick={() => navigate(index - 1)}><ArrowLeft size={16}/>上一题</button><span>根据教材编写</span><button className="text-button" disabled={index === artifact.questions.length - 1} onClick={() => navigate(index + 1)}>下一题<ArrowRight size={16}/></button></div>
-    <p className="quiz-save-note">草稿暂存于当前卡片页面，提交后的作答与反馈保存在本机对话中。</p>
+    <p className="quiz-save-note">请结合原题核对条件与参考答案。草稿仅在当前页面保存，提交后的作答与反馈保存在本机对话中。</p>
   </div>;
 }

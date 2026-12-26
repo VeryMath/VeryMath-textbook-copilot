@@ -71,6 +71,12 @@
 .reader-error { color: var(--warning); }
 .reader-error button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; margin-top: 5px; padding: 8px 12px; background: var(--surface); color: var(--accent); border: 1px solid var(--accent-border); border-radius: 6px; font: inherit; font-size: 12px; cursor: pointer; }
 .reader-notice { position: absolute; inset: auto 0 0; z-index: 4; padding: 6px 20px; border-top: 1px solid var(--border); color: var(--muted); background: var(--surface-subtle); font-size: 10px; line-height: 1.5; }
+.reader-extract { font-size: 12px; }
+.reader-notice button { margin-left: 8px; padding: 3px 8px; color: var(--accent); background: var(--accent-soft); border: 0; border-radius: 5px; font-size: 12px; cursor: pointer; }
+.reader-notice button:disabled { cursor: default; opacity: .65; }
+.reader-extract summary { cursor: pointer; color: var(--accent); }
+.reader-extract p { margin: 8px 0; }
+.reader-extract pre { max-height: 32vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font: inherit; line-height: 1.8; color: var(--text); }
 .reader-spinner { animation: reader-spin 1s linear infinite; }
 @keyframes reader-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .reader-spinner { animation: none; } }
