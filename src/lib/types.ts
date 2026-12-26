@@ -117,6 +117,7 @@ export interface SkillInfo {
 }
 
 export interface SkillRequest {
+  requestId?: string;
   skillId: SkillId;
   book: { id: string; title: string; filename: string; totalPages?: number; local?: boolean };
   chapter?: Chapter;
@@ -170,6 +171,8 @@ export interface Message {
   page?: number;
   pageRange?: PageRange;
   startedAt?: number;
+  firstTextAt?: number;
+  finishedAt?: number;
   status?: 'running' | 'done' | 'error' | 'stopped';
   progress?: string;
   artifacts?: Artifact[];

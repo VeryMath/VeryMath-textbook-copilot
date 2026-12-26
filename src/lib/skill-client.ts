@@ -67,6 +67,14 @@ export function skillsFromStatus(status: AgentStatus): SkillInfo[] {
   ];
 }
 
+export async function stopSkill(requestId: string): Promise<void> {
+  const response = await fetch('/api/agent/stop', {
+    method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ requestId }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) throw await responseError(response);
+}
+
 export async function runSkill(
   request: SkillRequest,
   onEvent: (event: SkillEvent) => void,

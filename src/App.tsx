@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookMarked, BookOpen, Bookmark, Check, ChevronDown, ChevronRight, ChevronsLeft, FileText, FolderOpen, Network, Waypoints, LibraryBig, LoaderCircle, Menu, PanelLeft, Plus, Presentation, Search, Settings2, Sparkles, Upload, X, CircleHelp, History, AlertCircle } from 'lucide-react';
 import type { Artifact, Book, Chapter, ConversationInfo, CourseReference, Message, PageRange, ReadingState, Scope, SkillId, SkillInfo } from './lib/types';
-import { getAgentStatus, runSkill, skillsFromStatus, type AgentStatus } from './lib/skill-client';
+import { getAgentStatus, runSkill, stopSkill, skillsFromStatus, type AgentStatus } from './lib/skill-client';
 import { editMindmapNode, getConversation, listConversations, saveBookMetadata, savePageText, uploadBook } from './lib/storage';
 import { useCourseWorkspace } from './lib/useCourseWorkspace';
 import { pageRangeError } from '../shared/page-range.mjs';
@@ -71,6 +71,7 @@ export default function App() {
   const [importing, setImporting] = useState(false);
   const [toast, setToast] = useState('');
   const controller = useRef<AbortController | null>(null);
+  const stopping = useRef<Promise<void> | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const settingsDialog = useRef<HTMLDialogElement>(null);
   const booksDialog = useRef<HTMLDialogElement>(null);
@@ -183,7 +184,13 @@ export default function App() {
       setMobileView('reader');
     }
   }
-  function stopTask() { controller.current?.abort(); controller.current=null; setBusy(false); setMessages(current=>current.map(message=>message.status==='running'?{...message,status:'stopped',progress:'已停止。你可以调整要求后重新发送。'}:message)); }
+  function stopTask() {
+    const running = messages.at(-1);
+    if (running?.status !== 'running' || !controller.current || controller.current.signal.aborted) return;
+    setMessages(current => current.map(message => message.id === running.id ? {...message,progress:'正在停止任务…'} : message));
+    stopping.current = stopSkill(running.id);
+    controller.current.abort();
+  }
   function clearSelection() { setSelectedText(''); setSelectionPages(null); window.getSelection()?.removeAllRanges(); }
 
   async function editNode(artifactId: string, nodeId: string, userText: string) {
@@ -230,7 +237,7 @@ export default function App() {
       references:references.map(({id,title,url})=>({id,title,url}))},{id:assistantId,role:'assistant',content:'',skillId,status:'running',startedAt:Date.now(),progress:'请求已发送，正在准备课程任务…'}]);
     try {
       await runSkill({
-        skillId, referenceIds, ...(skillId==='slides' && templateId ? {templateId} : {}),
+        requestId:assistantId, skillId, referenceIds, ...(skillId==='slides' && templateId ? {templateId} : {}),
         book:{id:book.id,title:book.title,filename:book.filename,totalPages:book.totalPages,local:book.local},
         chapter:requestChapter, page:requestPage, scope, ...(scope==='range'?{pageRange}:{}),
         ...(skillId==='knowledge-graph'?{knowledgeGraphDetail:knowledgeGraphDetail||'overview'}:{}),
@@ -245,16 +252,28 @@ export default function App() {
         setMessages(current=>current.map(message=>{
           if(message.id!==assistantId) return message;
           if(event.type==='progress') return {...message,progress:event.message};
-          if(event.type==='text') return {...message,content:message.content+event.content};
+          if(event.type==='text') return {...message,content:message.content+event.content,firstTextAt:message.firstTextAt ?? Date.now()};
           if(event.type==='artifact') return {...message,artifacts:[...(message.artifacts||[]).filter(item=>item.id!==event.artifact.id),event.artifact]};
-          if(event.type==='done') return {...message,status:'done',progress:undefined};
-          if(event.type==='error') return {...message,status:'error',progress:event.message};
+          if(event.type==='done') return {...message,status:'done',progress:undefined,finishedAt:Date.now()};
+          if(event.type==='error') return {...message,status:'error',progress:event.message,finishedAt:Date.now()};
           return message;
         }));
       },abort.signal);
     } catch(error) {
       if(!abort.signal.aborted && controller.current===abort) setMessages(current=>current.map(message=>message.id===assistantId?{...message,status:'error',progress:error instanceof Error?error.message:'学习工具暂时无法连接。'}:message));
-    } finally { if(controller.current===abort) {controller.current=null;setBusy(false);} }
+    } finally {
+      if (controller.current === abort) {
+        if (abort.signal.aborted && stopping.current) {
+          let progress = '任务已停止。已保存的资料可以继续查看。';
+          try { await stopping.current; }
+          catch (error) { progress = '连接已中断，服务端未确认停止。' + (error instanceof Error ? error.message : ''); }
+          setMessages(current => current.map(message => message.id === assistantId ? {...message,status:'stopped',progress,finishedAt:Date.now()} : message));
+          stopping.current = null;
+        }
+        controller.current=null;
+        setBusy(false);
+      }
+    }
   }
 
   async function importBook(file?: File) {

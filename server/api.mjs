@@ -13,6 +13,7 @@ import { requireContentType } from './http-security.mjs';
 import { checkForUpdate } from '../shared/release-updates.mjs';
 import { selectMode } from './answer.mjs';
 import { historyForRequest } from '../shared/conversation.mjs';
+import { beginRun, stopRun } from './run-control.mjs';
 
 const pdfAssetsRoot = fileURLToPath(new URL('../node_modules/pdfjs-dist/', import.meta.url));
 const { version: currentVersion } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -92,6 +93,9 @@ function checkRequest(request) {
     || !request.history.every((item) => item && ['user', 'assistant'].includes(item.role) && typeof item.content === 'string')) {
     throw new HttpError(400, '缺少教材、页码、操作范围或问题内容，请刷新页面后重试。');
   }
+  if (request.requestId !== undefined && (typeof request.requestId !== 'string' || !/^[a-f0-9-]{36}$/i.test(request.requestId))) {
+    throw new HttpError(400, '请求编号无效。');
+  }
   if (request.scope === 'range') {
     const error = pageRangeError(request.pageRange);
     if (error) throw new HttpError(400, error);
@@ -114,7 +118,7 @@ async function writeEvent(res, event, signal) {
   }
 }
 
-async function runAgent(req, res, request, status) {
+async function runAgent(req, res, request, status, started) {
   const mode = selectMode(request, status);
   request.history = historyForRequest(request.history, request.referenceIds);
   const skills = status.skills.filter(item => item.configured).map(({ configured, ...item }) => item);
@@ -125,9 +129,9 @@ async function runAgent(req, res, request, status) {
     if (error) throw new HttpError(400, error);
   }
   let saveGeneratedArtifact;
-  const controller = new AbortController();
+  const controller = beginRun(request, mode, started);
   const stop = () => {
-    if (!res.writableFinished) controller.abort();
+    if (!res.writableFinished) controller.stop();
   };
   let endType;
   try {
@@ -145,11 +149,12 @@ async function runAgent(req, res, request, status) {
     if (mode === 'agent') saveGeneratedArtifact = await createGeneratedArtifactSaver(request.book.id, request);
     controller.signal.throwIfAborted();
     for await (const rawEvent of codingAgent(request, {
-      signal: controller.signal, ...paths, skills, status, mode,
+      signal: controller.signal, trace: controller, ...paths, skills, status, mode,
       onProgress: message => writeEvent(res, { type: 'progress', message }, controller.signal),
       publishArtifact: async artifact => {
         controller.signal.throwIfAborted();
         const saved = await saveGeneratedArtifact(artifact);
+        controller.material();
         await writeEvent(res, { type: 'artifact', artifact: saved }, controller.signal);
         return saved;
       },
@@ -165,7 +170,11 @@ async function runAgent(req, res, request, status) {
         break;
       }
       controller.signal.throwIfAborted();
-      if (event.type === 'artifact') event = { ...event, artifact: await saveGeneratedArtifact(event.artifact) };
+      if (event.type === 'text' && event.content) controller.text();
+      if (event.type === 'artifact') {
+        event = { ...event, artifact: await saveGeneratedArtifact(event.artifact) };
+        controller.material();
+      }
       await writeEvent(res, event, controller.signal);
       if (event.type === 'error') {
         endType = 'error';
@@ -178,12 +187,14 @@ async function runAgent(req, res, request, status) {
       await writeEvent(res, { type: 'error', message: 'Coding Agent 已结束，但没有返回完成信息，请检查接入函数。' }, controller.signal);
     }
   } catch (error) {
-    if (!controller.signal.aborted && !res.destroyed) {
-      const reason = error instanceof Error ? error.message : '请稍后重试。';
+    if (!res.destroyed && !res.writableEnded) {
+      const cause = controller.signal.aborted ? controller.signal.reason : error;
+      const reason = cause instanceof Error ? cause.message : '请稍后重试。';
       res.write(`${JSON.stringify({ type: 'error', message: `Coding Agent 执行失败：${reason}` })}\n`);
     }
   } finally {
     saveGeneratedArtifact?.dispose();
+    console.info('[course-run] ' + JSON.stringify(controller.finish(endType)));
     req.off('aborted', stop);
     res.off('close', stop);
     if (!res.destroyed) res.end();
@@ -259,7 +270,15 @@ async function handleApi(req, res, next) {
   }
   const assetMatch = /^\/api\/pdf-assets\/(cmaps|standard_fonts|wasm)\/([^/]+)$/.exec(pathname);
   if (assetMatch) return servePdfAsset(req, res, assetMatch[1], assetMatch[2]);
+  if (pathname === '/api/agent/stop') {
+    if (req.method !== 'POST') throw new HttpError(405, '停止任务请使用 POST。');
+    requireContentType(req, 'application/json');
+    const { requestId } = await readBody(req);
+    if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/i.test(requestId)) throw new HttpError(400, '请求编号无效。');
+    return sendJson(res, 200, { stopped: await stopRun(requestId) });
+  }
   if (pathname === '/api/agent/run') {
+    const started = performance.now();
     if (req.method !== 'POST') throw new HttpError(405, '运行 Coding Agent 请使用 POST。');
     requireContentType(req, 'application/json');
     const request = await readBody(req);
@@ -270,7 +289,7 @@ async function handleApi(req, res, next) {
     if (!status.connected) return sendJson(res, 503, { error: status.message });
     if (!skill.available) return sendJson(res, 501, { error: `“${skill.title}”的 Skill 尚未配置，请打开工作区设置，填写真实 SKILL.md 路径。` });
     if (req.aborted || res.destroyed) return;
-    return runAgent(req, res, request, status);
+    return runAgent(req, res, request, status, started);
   }
   throw new HttpError(404, '没有找到这个接口。');
 }

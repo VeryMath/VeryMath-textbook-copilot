@@ -8,6 +8,7 @@ import { initModelRuntime } from './agent.mjs';
 import { getStorageInfo, disposeReferenceExtractions } from './course-store.mjs';
 import { createLocalAccess } from './http-security.mjs';
 import { stopTextbookIndexes } from './textbook-index.mjs';
+import { stopAllRuns } from './run-control.mjs';
 
 const distPath = resolve(fileURLToPath(new URL('../dist/', import.meta.url)));
 const access = createLocalAccess();
@@ -86,6 +87,7 @@ let closing = false;
 function shutdown() {
   if (closing) return;
   closing = true;
+  stopAllRuns();
   disposeAgent();
   stopTextbookIndexes();
   disposeReferenceExtractions();

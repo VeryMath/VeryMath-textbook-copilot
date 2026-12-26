@@ -117,6 +117,8 @@ export async function createPiTools(context) {
       start: Type.Integer({ minimum: 1 }), end: Type.Integer({ minimum: 1 }), images: Type.Optional(Type.Union(['none', 'pages', 'all'].map(value => Type.Literal(value)))),
     }), async (params, taskSignal) => {
       if (!range || params.start < range.start || params.end > range.end) fail('页码超出本次选定的教材范围。');
+      context.trace?.readPages(params.start, params.end, params.images);
+      taskSignal?.throwIfAborted();
       return response(await readTextbookPages({ ...context, courseDir }, params, taskSignal, taskDir));
     }),
     tool('read_reference', '读取本次选定辅助资料的正文。PDF 可指定页码；图片通过 read_file 查看。', Type.Object({

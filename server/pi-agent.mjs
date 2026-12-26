@@ -398,7 +398,7 @@ ${JSON.stringify({ chapter: request.chapter, totalPages: context.totalPages, pag
       .map(s => ({ name: s.title, description: s.description, filePath: s.path, baseDir: resolve(s.path, '..'), source: 'custom' }));
 
     const loader = createCourseResourceLoader(instructions, skillFiles);
-
+    context.signal?.throwIfAborted();
     const { session } = await createAgentSession({
       cwd: context.courseDir,
       agentDir: agentDir,
@@ -411,58 +411,65 @@ ${JSON.stringify({ chapter: request.chapter, totalPages: context.totalPages, pag
       settingsManager: SettingsManager.inMemory({ compaction: { enabled: false } }),
     });
 
-    // 事件队列：subscriber 推送事件，generator 消费并 yield，实现真正的流式输出
     const eventQueue = [];
     let resolveEvent = null;
     let promptDone = false;
     let promptError = null;
     let hasText = false;
+    let streamedMessage = false;
+    let stopping;
+    let promptPromise;
+    const notify = () => { resolveEvent?.(); resolveEvent = null; };
+    const stop = () => {
+      stopping ??= session.abort().catch(error => { promptError = error; });
+      notify();
+    };
 
     const unsubscribe = session.subscribe((event) => {
       if (event.type === 'turn_start') context.trace?.turn();
+      if (event.type === 'message_start' && event.message.role === 'assistant') streamedMessage = false;
       if (event.type === 'message_update' && event.assistantMessageEvent?.type === 'text_delta') {
-        hasText = true;
+        streamedMessage = hasText = true;
         eventQueue.push({ type: 'text', content: event.assistantMessageEvent.delta });
-      } else if (event.type === 'message_end' && !hasText && event.message?.role === 'assistant') {
+      } else if (event.type === 'message_end' && !streamedMessage && event.message?.role === 'assistant') {
         const text = event.message.content?.filter(c => c.type === 'text').map(c => c.text).join('') || '';
         if (text) { hasText = true; eventQueue.push({ type: 'text', content: text }); }
       } else if (event.type === 'tool_execution_start') {
-        eventQueue.push({ type: 'progress', message: `正在执行: ${event.toolName}` });
+        context.trace?.toolStarted(event);
+        const labels = { read_textbook_pages: '正在读取教材页面', read_reference: '正在读取辅助资料',
+          read_file: '正在查阅资料', write_file: '正在写入文件', publish_material: '正在保存学习资料',
+          validate_result: '正在核对资料', package_sources: '正在打包课件源码' };
+        eventQueue.push({ type: 'progress', message: (labels[event.toolName] ?? '正在处理课程文件') + '…' });
       } else if (event.type === 'tool_execution_end') {
-        eventQueue.push({ type: 'progress', message: '工具执行完成' });
+        context.trace?.toolEnded(event);
+        eventQueue.push({ type: 'progress', message: event.isError ? '工具执行失败，正在分析原因…' : '正在整理结果…' });
       } else if (event.type === 'auto_retry_start') {
+        context.trace?.retry();
         eventQueue.push({ type: 'progress', message: `模型连接暂时失败，正在重试（${event.attempt}/${event.maxAttempts}）…` });
       }
-      if (resolveEvent) { resolveEvent(); resolveEvent = null; }
+      if (eventQueue.length) notify();
     });
-
-    if (context.signal) {
-      context.signal.addEventListener('abort', () => {
-        void session.abort().catch(() => {});
-        promptDone = true;
-        if (resolveEvent) { resolveEvent(); resolveEvent = null; }
-      });
-    }
-
-    const promptPromise = session.prompt(userMessage)
-      .catch(e => { console.error(`[pi-agent] prompt error: ${e.message}`); promptError = e; })
-      .finally(() => { console.error(`[pi-agent] prompt done, hasText=${hasText}`); promptDone = true; if (resolveEvent) { resolveEvent(); resolveEvent = null; } });
-
-    // 流式 yield：队列有事件就输出，否则等待唤醒；prompt 完成且队列清空后退出
-    while (!promptDone || eventQueue.length > 0) {
-      if (eventQueue.length === 0) {
-        await new Promise(r => { resolveEvent = r; });
-        continue;
+    let lastAssistant;
+    try {
+      context.signal?.throwIfAborted();
+      context.signal?.addEventListener('abort', stop, { once: true });
+      promptPromise = session.prompt(userMessage)
+        .catch(error => { promptError = error; })
+        .finally(() => { promptDone = true; notify(); });
+      while (!promptDone || eventQueue.length) {
+        context.signal?.throwIfAborted();
+        if (eventQueue.length) yield eventQueue.shift();
+        else await new Promise(resolve => { resolveEvent = resolve; });
       }
-      const evt = eventQueue.shift();
-      if (evt) yield evt;
+      lastAssistant = session.messages.findLast(message => message.role === 'assistant');
+    } finally {
+      context.signal?.removeEventListener('abort', stop);
+      unsubscribe();
+      if (promptPromise && !promptDone) stop();
+      await Promise.all([stopping, promptPromise]);
+      session.dispose();
     }
-
-    unsubscribe();
-    await promptPromise;
     context.signal?.throwIfAborted();
-
-    const lastAssistant = session.messages.findLast(message => message.role === 'assistant');
     if (!promptError && ['error', 'aborted'].includes(lastAssistant?.stopReason)) {
       promptError = new Error(lastAssistant.errorMessage || '模型请求未完成，请检查 API Key、服务地址和网络后重试。');
     }
@@ -471,6 +478,7 @@ ${JSON.stringify({ chapter: request.chapter, totalPages: context.totalPages, pag
       yield { type: 'error', message: promptError.message };
       return;
     }
+    if (lastAssistant?.stopReason === 'length') throw new Error('模型输出达到长度上限，本次内容尚未完整。');
 
     // 检查是否有 artifact 生成
     let artifactPath;
@@ -490,7 +498,7 @@ ${JSON.stringify({ chapter: request.chapter, totalPages: context.totalPages, pag
       await rm(artifactPath, { force: true }).catch(error => { if (error.code !== 'ENOENT') throw error; });
     }
 
-    if (['mindmap', 'knowledge-graph', 'slides'].includes(request.skillId) && !artifactPath && !publishedCount()) {
+    if ((!hasText || ['mindmap', 'knowledge-graph', 'slides'].includes(request.skillId)) && !artifactPath && !publishedCount()) {
       throw new Error('本轮未登记所选资料。请查看上方的说明或调整范围。');
     }
     yield { type: 'done' };
