@@ -58,8 +58,8 @@
 
 | 平台 | 命令 | 产物 |
 | --- | --- | --- |
-| macOS | `npm run desktop:dist` | `release/VeryMath-0.2.4-arm64.dmg` |
-| Windows | `npm run desktop:dist:win` | `release/VeryMath-0.2.4-windows-x64-setup.exe` |
+| macOS | `npm run desktop:dist` | `release/VeryMath-0.2.5-arm64.dmg` |
+| Windows | `npm run desktop:dist:win` | `release/VeryMath-0.2.5-windows-x64-setup.exe` |
 
 Windows 构建使用 GitHub Actions `windows-latest` runner，确保 native 模块正确安装。详见 [桌面版文档](docs/desktop.md)。
 
@@ -83,6 +83,7 @@ Windows 构建使用 GitHub Actions `windows-latest` runner，确保 native 模�
 git clone https://github.com/VeryMath/VeryMath-textbook-copilot.git
 cd VeryMath-textbook-copilot
 npm ci
+npm run models:prepare
 npm run build && npm start
 ```
 
@@ -144,6 +145,12 @@ Copilot 的“操作范围”适用于所有课程工具。处理连续多页时
 
 ## 功能
 
+左栏「全文」可以跨语言检索教材，点击结果可回到 PDF 页并查看来源片段。「数学核验」检查多项式、导数、有理数代入和凸优化最优性条件。「任务记录」用于查看已保存的资料和继续中断的制作任务。
+
+阅读器的「公式校对」支持框选单个数学公式，在本机生成 LaTeX 并预览。确认后的公式按页保留，只有在相应页进入问答范围时才会作为资料使用。识别、检索和核验本身均在本机进行。连接远程模型后主动提交问题时，所选教材内容及相关校对结果可能随请求发送。
+
+桌面构建会准备并核验约 300 MiB 的[本机模型](docs/model-notices.md)。源码运行前可用 `npm run models:prepare -- --from <模型目录>` 从已有模型文件准备环境。课程目录下的 `study/` 保存检索索引、公式校对和任务记录，备份时请保留整个课程目录。
+
 打开主教材时，阅读器在后台为可选文字建立逐页索引。扫描页首次用于文字问答时才执行本机 OCR。后续问题优先复用已提取的内容，空白结果不会覆盖先前保存的识别文字。章、节范围会显示标题和起止页。
 
 每本教材的「辅助资料」标签页可添加讲义、习题解答和参考文献，支持一次选择多个文件、编辑名称与说明、打开和删除。支持 PDF、TXT、Markdown、DOCX、PPTX、PNG、JPEG、WebP，资料随所属课程保存。勾选资料后点击「结合这些资料提问」，输入框会展示本轮选中的资料，可逐份移除。所选资料也会显示在发送后的消息中。自由问答、教材解析、讲解和出题任务按所选清单阅读，引用时标注资料名称和对应位置。思维导图、知识图谱、讲解视频和课件围绕主教材生成与修改。
@@ -165,6 +172,8 @@ Copilot 的“操作范围”适用于所有课程工具。处理连续多页时
 对话、文字资料和课件共用 KaTeX 公式渲染，支持行内与独立公式。
 
 ## 回归测试
+
+执行 `npm run models:prepare -- --check` 检查本机模型。执行 `npm run test:models` 时，`RAPID_LATEX_EXAMPLES` 指向 RapidLaTeXOCR 的 `tests/test_files`，`TEXTBOOK_TEST_FORMULA` 指向三页支持向量机课件。测试会读取固定公式区域，请使用对应样本。
 
 运行 `npm test` 检查范围选择、问答和停止行为。运行 `npm run build` 后，在有桌面环境的电脑上执行 `npm run test:print`，验证三种课件模板。设置 `TEXTBOOK_PRINT_BOOK` 为本机可用的 PDF 文件路径后，打印测试还会验证课程服务的登记和重新读取。
 

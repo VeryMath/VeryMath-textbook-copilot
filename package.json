@@ -1,7 +1,7 @@
 {
   "name": "course-copilot",
   "private": true,
-  "version": "0.2.4",
+  "version": "0.2.5",
   "type": "module",
   "engines": {
     "node": ">=22.19.0"
@@ -16,11 +16,11 @@
     "build": "tsc --noEmit && vite build",
     "start": "node server/index.mjs",
     "migrate": "node server/migrate-layout.mjs",
-    "desktop": "npm run build && electron .",
-    "desktop:pack": "npm run build && electron-builder --mac --arm64 --dir --publish never",
-    "desktop:dist": "npm run build && electron-builder --mac --arm64 --publish never",
-    "desktop:pack:win": "npm run build && electron-builder --win --x64 --dir --publish never",
-    "desktop:dist:win": "npm run build && electron-builder --win --x64 --publish never"
+    "desktop": "npm run models:prepare && npm run build && electron .",
+    "desktop:pack": "npm run models:prepare && npm run build && electron-builder --mac --arm64 --dir --publish never",
+    "desktop:dist": "npm run models:prepare && npm run build && electron-builder --mac --arm64 --publish never",
+    "desktop:pack:win": "npm run models:prepare && npm run build && electron-builder --win --x64 --dir --publish never",
+    "desktop:dist:win": "npm run models:prepare && npm run build && electron-builder --win --x64 --publish never"
   },
   "dependencies": {
     "@cortex-js/compute-engine": "0.173.0",
@@ -68,6 +68,7 @@
     "appId": "org.verymath.textbook",
     "productName": "VeryMath",
     "asar": false,
+    "afterPack": "./scripts/check-bundle.cjs",
     "npmRebuild": false,
     "directories": {
       "output": "release"

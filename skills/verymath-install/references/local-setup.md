@@ -6,7 +6,7 @@
 
 优先使用用户已有的兼容 Node；不足时用已有版本管理器提供项目所需版本。没有可用管理工具时按平台查阅官方安装方法，不使用不明的一键安装脚本。不将开发者机器上的缓存路径写入配置或说明。
 
-仓库存在受版本控制的 package-lock.json 时使用 npm ci；否则使用 npm install --package-lock=false。不要加 --omit=dev、--omit=optional 或 --ignore-scripts。然后运行 npm run build。
+仓库存在受版本控制的 package-lock.json 时使用 npm ci。保留开发和平台依赖。运行 npm run models:prepare，核对全部模型文件后运行 npm run build。
 
 PDF 图像支持由 PDF.js 的可选依赖提供。可检查实际安装中的 pdfjs-dist 和 @napi-rs/canvas 是否可加载；有真实 PDF 时使用教材解析 Skill 的 read-pages.mjs 读取指定页，--images pages 同时验证原页图像。没有 PDF 时不把依赖加载成功说成教材解析已验证。
 
@@ -17,6 +17,7 @@ PDF 图像支持由 PDF.js 的可选依赖提供。可检查实际安装中的 p
 默认在项目目录执行：
 
 ```bash
+npm run models:prepare
 npm run build
 npm start
 ```
