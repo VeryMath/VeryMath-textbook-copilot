@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 const running = new Map();
 const toolNames = new Set(['read_textbook_pages', 'read_reference', 'read_file', 'write_file', 'copy_file',
-  'list_outputs', 'read_pdf_pages', 'package_sources', 'extract_sources', 'validate_result', 'publish_material']);
+  'list_outputs', 'read_pdf_pages', 'package_sources', 'extract_sources', 'validate_result', 'publish_material','plan_materials']);
 
 export async function stopRun(id) {
   const run = running.get(id);

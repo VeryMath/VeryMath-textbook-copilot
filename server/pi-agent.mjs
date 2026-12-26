@@ -358,6 +358,12 @@ export async function* runPiAgent(request, context) {
 保存 LaTeX 源码，使用 package_sources 打包，修改已有源码先用 extract_sources 展开。讲义的 slides 数组使用 Markdown 和数学公式。每页只讲一个重点，禁止插入外部图片。不要自行执行编译命令。
 ` : '';
     const teachingInstructions = await readFile(new URL('./prompts/course-tutor.md', import.meta.url), 'utf8');
+    const taskItems=context.task?.describe().items ?? [];
+    if(request.resumeId && context.task?.describe().planned && taskItems.length && taskItems.every(item=>item.done)){
+      yield {type:'text',content:'原清单内的资料均已登记，无需再次制作。'};
+      yield {type:'done'};
+      return;
+    }
     const instructions = `${teachingInstructions}
 本次课程任务的文件与工具约定：
 当前课程：${request.book.title}。原始教材：${context.textbookPath}。解析内容：${context.textbookDir}。
@@ -372,6 +378,8 @@ ${referenceInstructions}
 用户选定的 Skill：${skill ? `${skill.title}，${skill.path}。请先读取并使用它。` : '自由提问，可根据需要读取已配置的 Skill。'}
 ${slidesInstructions}
 可用 Skills：${JSON.stringify(skills.map(({ title, path }) => ({ title, path })))}
+制作多份资料前先调用 plan_materials，一次列出每份的 kind 和 title。清单一经确认将保留到重启后。同类资料分别命名。
+${request.resumeId ? '本轮继续未完成的任务。严格沿用已有清单。done 为 true 的资料已经保存，禁止重新制作。只补未完成的项目。清单为 '+JSON.stringify(taskItems) : ''}
 需要保存学习资料时，每完成一份就调用 publish_material，参数 artifact 是完整的资料对象，包含 kind 和 title。服务自动分配编号并登记到栏目。需要下载的附件先放在本轮对应的成品目录。多份资料分别提交，保留原题所有条件、单位、样本和类别标签。
 markdown 使用 content。quiz 使用 questions:[{id,prompt,knowledgePoint?,difficulty?,page?,hints?,answer?,explanation?}]。mindmap 使用 nodes:[{id,label,page?}]、edges:[{source,target,label?}]。knowledge-graph 必须读取知识图谱 Skill 及其 references/schema.md，使用 schemaVersion:2。课件传入 kind:slides、slides:[{title,content}]，可附源码 ZIP 的 sourceUrl。${canPrintSlides ? '桌面版会用 slides 正文自动排版并检查 PDF。仅在 publish_material 返回 pdf=true 时告知用户有 PDF。' : '当前服务提供文字课件与源码，不生成 PDF。'}file 使用 url 和可选 filename。
 Skill 中关于写结果 JSON 的要求用 publish_material 完成。请勿重复写结果文件或只提交一份汇总。工具确认成功后才可说明已保存，失败时说明未完成项。不得修改旧资料。

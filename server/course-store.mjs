@@ -286,7 +286,7 @@ export async function importCourse(stream, filename, legacyId) {
 export async function getCoursePaths(id) {
   const { courseDir, totalPages, sha256 } = await courseRecord(id);
   return {
-    courseDir, totalPages, sha256, textbookPath: await safePath(courseDir, 'textbook.pdf'),
+    id, courseDir, totalPages, sha256, textbookPath: await safePath(courseDir, 'textbook.pdf'),
     textbookDir: await safePath(courseDir, 'textbook'), outputsDir: await safePath(courseDir, 'outputs'),
   };
 }

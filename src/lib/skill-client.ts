@@ -82,7 +82,7 @@ export async function runSkill(
 ): Promise<void> {
   const response = await fetch('/api/agent/run', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request), signal,
+    body: JSON.stringify(request.resumeId ? {book:{id:request.book.id},resumeId:request.resumeId,requestId:request.requestId} : request), signal,
   });
   if (!response.ok) throw await responseError(response);
   if (!response.body) throw new Error('没有收到 Coding Agent 返回的内容。');

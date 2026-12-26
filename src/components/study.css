@@ -44,3 +44,9 @@
 .math-verdict { margin-block:10px; padding:10px 14px; border-left:3px solid var(--muted); background:var(--surface-subtle); overflow-wrap:anywhere; }
 .math-verdict.verified { border-color:#1b7660; }
 .math-verdict.contradicted { border-color:var(--accent); }
+.study-task { margin-top:16px; padding-block:14px; border-top:1px solid var(--border); overflow-wrap:anywhere; }
+.study-task small { color:var(--muted); }
+.study-task-item { display:flex; align-items:center; gap:6px; text-align:left; color:var(--accent); padding:6px 0; line-height:1.5; }
+.study-task-item:disabled { color:var(--text-secondary); cursor:default; }
+.study-task .study-action { margin-top:8px; }
+.outline-panel .outline-bottom { flex-wrap:wrap; gap:8px; }

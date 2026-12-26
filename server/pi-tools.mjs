@@ -248,8 +248,7 @@ export async function createPiTools(context) {
     }
   }
   const submitted = new Map();
-  async function register(item, taskSignal) {
-    const id = randomUUID();
+  async function register(item, taskSignal, id) {
     if (item.kind === 'slides' && !item.chapters?.length && canPrintSlides) {
       const templateId = request.templateId ?? item.templateId ?? request.artifact?.templateId ?? 'navy';
       const pdf = await printSlidePdf({title:item.title,slides:item.slides,templateId}, taskSignal);
@@ -272,12 +271,15 @@ export async function createPiTools(context) {
     if (submitted.has(key)) return submitted.get(key);
     if (submitted.size >= 20) fail('单次制作最多登记 20 份资料。');
     taskSignal?.throwIfAborted();
-    const saving = register(item, taskSignal);
+    const saving = context.task ? context.task.publish(item,id=>register(item,taskSignal,id)) : register(item,taskSignal,randomUUID());
     submitted.set(key, saving);
     try { return await saving; }
     catch (error) { submitted.delete(key); throw error; }
   }
   if (context.publishArtifact) {
+    if(context.task) tools.push(tool('plan_materials','制作多份资料前一次登记所有类型和标题。恢复任务时返回已有清单，只完成未保存的条目。',Type.Object({
+      items:Type.Array(Type.Object({kind:Type.String(),title:Type.String()}),{minItems:1,maxItems:20}),
+    }),async({items})=>response(context.task.plan(items).items)));
     tools.push(tool('publish_material', '在课程中登记一份资料。传入完整 artifact 对象，服务分配独立编号。每份资料单独调用。', Type.Object({
       artifact: Type.Object({ kind: Type.String(), title: Type.String() }, { additionalProperties: true }),
     }), async ({artifact}, taskSignal) => {

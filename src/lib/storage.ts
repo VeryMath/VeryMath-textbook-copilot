@@ -1,5 +1,5 @@
 import type { Artifact, Book, Chapter, ConversationInfo, CourseReference, Message, PersonalSettings, ReadingState, ReferenceSearchResult, StorageInfo } from './types';
-import type { Passage, CheckResult } from './types';
+import type { Passage, CheckResult, StudyTask } from './types';
 
 const coursePath = (courseId: string) => `/api/courses/${encodeURIComponent(courseId)}`;
 
@@ -42,6 +42,9 @@ export function checkQuizAnswer(id:string,artifactId:string,questionId:string,an
 export interface IndexState {phase:'idle'|'indexing'|'ready'|'error'; page?:number;end?:number;pages?:number;message?:string}
 export function bookSearchStatus(id:string,signal:AbortSignal):Promise<IndexState>{
   return getJson(`${coursePath(id)}/search`,{signal});
+}
+export function listTasks(id:string,signal:AbortSignal):Promise<StudyTask[]>{
+  return getJson(coursePath(id)+'/tasks',{signal});
 }
 
 export type FormulaRegion = {x:number;y:number;width:number;height:number};

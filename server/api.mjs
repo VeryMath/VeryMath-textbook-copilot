@@ -15,6 +15,7 @@ import { selectMode } from './answer.mjs';
 import { historyForRequest } from '../shared/conversation.mjs';
 import { beginRun, stopRun } from './run-control.mjs';
 import { localInference } from './learning/worker.mjs';
+import { beginTask, resumeRequest } from './learning/tasks.mjs';
 
 const pdfAssetsRoot = fileURLToPath(new URL('../node_modules/pdfjs-dist/', import.meta.url));
 const { version: currentVersion } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -120,7 +121,7 @@ async function writeEvent(res, event, signal) {
 }
 
 async function runAgent(req, res, request, status, started) {
-  const mode = selectMode(request, status);
+  const mode = request.resumeId ? 'agent' : selectMode(request,status);
   request.history = historyForRequest(request.history, request.referenceIds);
   const skills = status.skills.filter(item => item.configured).map(({ configured, ...item }) => item);
   const paths = await getCoursePaths(request.book.id);
@@ -130,6 +131,7 @@ async function runAgent(req, res, request, status, started) {
     if (error) throw new HttpError(400, error);
   }
   let saveGeneratedArtifact;
+  let task;
   const controller = beginRun(request, mode, started);
   const stop = () => {
     if (!res.writableFinished) controller.stop();
@@ -147,10 +149,13 @@ async function runAgent(req, res, request, status, started) {
     res.flushHeaders();
     await writeEvent(res, { type: 'progress', message: request.scope === 'range'
       ? `正在准备教材 PDF 第 ${request.pageRange.start}–${request.pageRange.end} 页的任务…` : '正在准备课程资料…' }, controller.signal);
-    if (mode === 'agent') saveGeneratedArtifact = await createGeneratedArtifactSaver(request.book.id, request);
+    if (mode === 'agent') {
+      task=await beginTask(paths,request);
+      saveGeneratedArtifact=await createGeneratedArtifactSaver(request.book.id, request);
+    }
     controller.signal.throwIfAborted();
     for await (const rawEvent of codingAgent(request, {
-      signal: controller.signal, trace: controller, ...paths, skills, status, mode,
+      signal: controller.signal, trace: controller, ...paths, skills, status, mode, task,
       onProgress: message => writeEvent(res, { type: 'progress', message }, controller.signal),
       publishArtifact: async artifact => {
         controller.signal.throwIfAborted();
@@ -167,6 +172,7 @@ async function runAgent(req, res, request, status, started) {
         throw new Error('Coding Agent 返回了无法识别的内容。');
       }
       if (event.type === 'done') {
+        if (task?.remaining().length) throw new Error('仍有未完成的资料，请在任务记录中继续制作。');
         endType = 'done';
         break;
       }
@@ -183,6 +189,7 @@ async function runAgent(req, res, request, status, started) {
       }
     }
     if (endType === 'done' && !controller.signal.aborted) {
+      task?.finish('done');
       await writeEvent(res, { type: 'done' }, controller.signal);
     } else if (!endType && !controller.signal.aborted) {
       await writeEvent(res, { type: 'error', message: 'Coding Agent 已结束，但没有返回完成信息，请检查接入函数。' }, controller.signal);
@@ -195,7 +202,9 @@ async function runAgent(req, res, request, status, started) {
     }
   } finally {
     saveGeneratedArtifact?.dispose();
-    console.info('[course-run] ' + JSON.stringify(controller.finish(endType)));
+    const summary=controller.finish(endType);
+    task?.finish(summary.status);
+    console.info('[course-run] ' + JSON.stringify(summary));
     req.off('aborted', stop);
     res.off('close', stop);
     if (!res.destroyed) res.end();
@@ -295,7 +304,12 @@ async function handleApi(req, res, next) {
     const started = performance.now();
     if (req.method !== 'POST') throw new HttpError(405, '运行 Coding Agent 请使用 POST。');
     requireContentType(req, 'application/json');
-    const request = await readBody(req);
+    const input = await readBody(req);
+    let request=input;
+    if(input?.resumeId!==undefined) {
+      if(typeof input.book?.id!=='string')throw new HttpError(400,'请选择原任务所在教材。');
+      request={...await resumeRequest(await getCoursePaths(input.book.id),input.resumeId),requestId:input.requestId};
+    }
     checkRequest(request);
     const status = await getAgentStatus();
     const skill = getSkillAvailability(status).find((item) => item.id === request.skillId);

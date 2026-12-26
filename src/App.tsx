@@ -18,6 +18,8 @@ import { useVersionUpdates } from './lib/useVersionUpdates';
 import { VersionUpdateNotice, VersionUpdateSettings } from './components/VersionUpdates';
 import BookSearch, { PassageDetail } from './components/BookSearch';
 import MathCheck from './components/MathCheck';
+import StudyTasks from './components/StudyTasks';
+import type { StudyTask } from './lib/types';
 import type { Passage } from './lib/types';
 
 type ReaderSection = 'materials' | 'mindmaps' | 'knowledge-graphs' | 'quizzes' | 'slides';
@@ -224,16 +226,16 @@ export default function App() {
     setToast('补充文字已保存。');
   }
 
-  async function sendSkill(skillId:SkillId,prompt:string,scope:Scope,knowledgeGraphDetail?:'overview'|'detailed',templateId?:string, artifactOverride?:Artifact, pageRange?:PageRange) {
+  async function sendSkill(skillId:SkillId,prompt:string,scope:Scope,knowledgeGraphDetail?:'overview'|'detailed',templateId?:string, artifactOverride?:Artifact, pageRange?:PageRange,resume?:StudyTask) {
     if(!book || busy || workspace.switching || conversationChanging.current) return;
     if (scope === 'range') {
       const error = pageRangeError(pageRange, book.totalPages);
       if (error) { setToast(error); return; }
     }
-    if (scope === 'selection' && !selectedText.trim()) { setToast('请先在教材上拖选文字，或改用指定页码。'); return; }
+    if (!resume && scope === 'selection' && !selectedText.trim()) { setToast('请先在教材上拖选文字，或改用指定页码。'); return; }
     const quotePages = selectedText ? selectionPages : null;
     const quotedPages = scope === 'selection' ? quotePages : null;
-    const requestPage = scope === 'none' ? 1 : scope === 'range' ? pageRange!.start : artifactOverride?.source?.page ?? quotedPages?.start ?? page;
+    const requestPage = resume?.page ?? (scope === 'none' ? 1 : scope === 'range' ? pageRange!.start : artifactOverride?.source?.page ?? quotedPages?.start ?? page);
     const readingScope = getReadingScope(book.chapters, requestPage, book.totalPages);
     const requestChapter = scope === 'none' ? undefined : scope === 'section' ? readingScope.section
       : scope === 'chapter' ? readingScope.chapter
@@ -241,7 +243,7 @@ export default function App() {
     const quote = quotePages ? '引用来自 PDF 第 ' + quotePages.start + (quotePages.end === quotePages.start ? '' : '–' + quotePages.end) + ' 页：\n' + selectedText : selectedText;
     const requestedArtifact = artifactOverride ?? contextArtifact;
     const textbookTask = ['slides', 'mindmap', 'knowledge-graph', 'video'].some(kind => kind === skillId || kind === requestedArtifact?.kind);
-    const references = textbookTask ? [] : selectedReferences;
+    const references = textbookTask || resume ? [] : selectedReferences;
     const referenceIds = references.map(item => item.id);
     const pageText = scope !== 'none' && scope !== 'selection' && pageContent?.bookId === book.id
       && pageContent.page === requestPage ? pageContent.text : '';
@@ -253,7 +255,7 @@ export default function App() {
       references:references.map(({id,title,url})=>({id,title,url}))},{id:assistantId,role:'assistant',content:'',skillId,status:'running',startedAt:Date.now(),progress:'请求已发送，正在准备课程任务…'}]);
     try {
       await runSkill({
-        requestId:assistantId, skillId, referenceIds, ...(skillId==='slides' && templateId ? {templateId} : {}),
+        requestId:assistantId, resumeId:resume?.id, skillId, referenceIds, ...(skillId==='slides' && templateId ? {templateId} : {}),
         book:{id:book.id,title:book.title,filename:book.filename,totalPages:book.totalPages,local:book.local},
         chapter:requestChapter, page:requestPage, scope, ...(scope==='range'?{pageRange}:{}),
         ...(skillId==='knowledge-graph'?{knowledgeGraphDetail:knowledgeGraphDetail||'overview'}:{}),
@@ -359,7 +361,12 @@ export default function App() {
           {outlineMode==='bookmarks' && !bookmarks.length && <p className="outline-empty">点击教材右上方的书签图标，收藏想要回看的页面。</p>}
         </div>
         </>}
-        <div className="outline-bottom"><MathCheck/><button className="icon-button" onClick={()=>setShowHelp(true)} aria-label="使用帮助"><CircleHelp size={16}/></button></div>
+        <div className="outline-bottom">
+          <MathCheck/>
+          {book && <StudyTasks key={book.id} bookId={book.id} busy={busy||moving||workspace.switching} artifacts={artifacts} onOpen={openArtifact}
+            onResume={task=>void sendSkill(task.skillId,'继续制作 · '+task.prompt,task.scope,undefined,undefined,undefined,task.pageRange,task)}/>}
+          <button className="icon-button" onClick={()=>setShowHelp(true)} aria-label="使用帮助"><CircleHelp size={16}/></button>
+        </div>
       </aside>
 
       <main id="course-reading" className="reading-panel">

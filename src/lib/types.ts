@@ -117,6 +117,7 @@ export interface SkillInfo {
 }
 
 export interface SkillRequest {
+  resumeId?:string;
   requestId?: string;
   skillId: SkillId;
   book: { id: string; title: string; filename: string; totalPages?: number; local?: boolean };
@@ -132,6 +133,11 @@ export interface SkillRequest {
   artifact?: Artifact;
   referenceIds?: string[];
   history: { role: 'user' | 'assistant'; content: string }[];
+}
+export interface StudyTask {
+  id:string; skillId:SkillId;scope:Scope;page:number;pageRange?:PageRange;attempts:number;
+  prompt:string;updated:string;references:number;status:string;planned:boolean;
+  items:{id:string;kind:string;title:string;done:boolean}[];
 }
 
 export interface CheckResult {

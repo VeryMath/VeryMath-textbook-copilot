@@ -7,6 +7,7 @@ import { cachedPage, readTextbookPages } from './textbook-pages.mjs';
 import { findPassages, searchProgress, startSearchIndex } from './learning/search.mjs';
 import { recognizeRegion, reviewFormula, formulasForPage, formulaImage } from './learning/formulas.mjs';
 import { checkQuestion } from './learning/quiz-check.mjs';
+import { listTasks } from './learning/tasks.mjs';
 import {
   getStorageInfo, updateSettings, listCourses, importCourse, getState, saveState, getCoursePaths,
   updateTextbook, savePage, resolveCourseFile, listConversations, getConversation, migrateState,
@@ -117,6 +118,12 @@ export async function handleCourseApi(req, res) {
         json(res, 201, await importCourse(req, filename, url.searchParams.get('legacyId') ?? undefined));
       }
     } else {
+      const tasksMatch = /^\/api\/courses\/([^/]+)\/tasks$/.exec(path);
+      if(tasksMatch) {
+        method(req,'GET');
+        json(res,200,await listTasks(await getCoursePaths(decode(tasksMatch[1]))));
+        return true;
+      }
       const answerMatch = /^\/api\/courses\/([^/]+)\/check-answer$/.exec(path);
       if(answerMatch) {
         method(req,'POST');
