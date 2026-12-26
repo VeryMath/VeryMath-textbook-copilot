@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cp, mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createPiTools } from '../../server/pi-tools.mjs';
@@ -20,6 +20,20 @@ test('同一任务的多份资料独立登记', async t => {
   await cp(join(corpus,'textbook'),target,{recursive:true});
   const book = (await store.listCourses())[0];
   const paths = await store.getCoursePaths(book.id);
+  await t.test('重开教材与翻页保留原对话的时间，目录没有变化时不改写', async () => {
+    const current = await store.getState(book.id);
+    const file = join(target,'conversations',current.conversationId+'.json');
+    const previous = await load(file);
+    const outline = join(target,'textbook/outline.json');
+    const modified = (await stat(outline,{bigint:true})).mtimeNs;
+    await store.updateTextbook(book.id,{totalPages:book.totalPages,chapters:book.chapters});
+    await store.saveState(book.id,current);
+    const page = current.page + 1;
+    await store.saveState(book.id,{...current,page});
+    assert.equal((await store.getState(book.id)).page,page);
+    assert.equal((await load(file)).updatedAt,previous.updatedAt);
+    assert.equal((await stat(outline,{bigint:true})).mtimeNs,modified);
+  });
   const output = paths.outputsDir;
   const firstFile = async (dir,prefix) => {
     const file = (await readdir(dir)).find(f => f.startsWith(prefix) && f.endsWith('.json'));

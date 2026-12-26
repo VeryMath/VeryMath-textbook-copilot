@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { normalizeMindmapNode } from '../shared/mindmap-text.mjs';
 import { validateKnowledgeGraph } from '../skills/knowledge-graph/scripts/validate-knowledge-graph.mjs';
 import { slideTemplates } from './slide-templates.mjs';
@@ -905,6 +906,10 @@ async function stateFor(record) {
 export async function getState(id) { return stateFor(await courseRecord(id)); }
 
 async function saveMessages(record, conversationId, messages, extra = {}) {
+  const previous = await conversationFor(record, conversationId);
+  if (previous && isDeepStrictEqual(messages, previous.messages)
+      && Object.entries(extra).every(([key,value]) => isDeepStrictEqual(previous[key], value))) return;
+  if (!previous && messages.length === 0 && !Object.keys(extra).length) return;
   const normalized = [];
   for (const message of validMessages(messages)) {
     const artifacts = [];
@@ -912,7 +917,7 @@ async function saveMessages(record, conversationId, messages, extra = {}) {
     normalized.push({ ...message, ...(message.artifacts ? { artifacts } : {}) });
   }
   await writeJson(resolve(record.courseDir, 'conversations', `${recordName(conversationId)}.json`), {
-    id: conversationId, messages: normalized, updatedAt: new Date().toISOString(), ...extra,
+    ...previous, id: conversationId, messages: normalized, updatedAt: new Date().toISOString(), ...extra,
   });
 }
 
@@ -924,7 +929,11 @@ export async function saveState(id, value) {
     if (!Array.isArray(value.artifacts || [])) fail(400, '生成结果列表格式不正确。');
     for (const artifact of value.artifacts || []) await writeArtifact(record, artifact, { preserveExisting: true });
     await saveMessages(record, reading.conversationId, value.messages || []);
-    await writeJson(resolve(record.courseDir, 'reading.json'), { ...reading, updatedAt: new Date().toISOString() });
+    const file = resolve(record.courseDir, 'reading.json');
+    const previous = await readJson(file, {});
+    if (!isDeepStrictEqual(readingValues(previous, record.initialPage), reading)) {
+      await writeJson(file, { ...previous, ...reading, updatedAt: new Date().toISOString() });
+    }
     return stateFor(record);
   });
 }
@@ -959,9 +968,14 @@ export async function updateTextbook(id, value) {
       && Number.isInteger(chapter.level) && chapter.level >= 0))) fail(400, '教材目录格式不正确。');
   return serial(id, async () => {
     const latest = await readJson(resolve(record.courseDir, 'textbook/course.json'));
-    if (value.totalPages !== undefined) latest.totalPages = value.totalPages;
-    if (value.chapters !== undefined) await writeJson(resolve(record.courseDir, 'textbook/outline.json'), value.chapters);
-    await writeJson(resolve(record.courseDir, 'textbook/course.json'), latest);
+    const outline = resolve(record.courseDir, 'textbook/outline.json');
+    if (value.chapters !== undefined && !isDeepStrictEqual(value.chapters, await readJson(outline))) {
+      await writeJson(outline, value.chapters);
+    }
+    if (value.totalPages !== undefined && latest.totalPages !== value.totalPages) {
+      latest.totalPages = value.totalPages;
+      await writeJson(resolve(record.courseDir, 'textbook/course.json'), latest);
+    }
     return bookFrom({ ...latest, courseDir: record.courseDir });
   });
 }
@@ -971,7 +985,11 @@ export async function savePage(id, page, text) {
   const record = await courseRecord(id);
   if (record.totalPages && page > record.totalPages) fail(400, '页码超出教材范围。');
   return serial(id, async () => {
-    await writeFile(resolve(record.courseDir, 'textbook/pages', `${page}.txt`), text);
+    const file = await safePath(record.courseDir, 'textbook/pages', `${page}.txt`);
+    let savedText;
+    try { savedText = await readFile(file, 'utf8'); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    if (savedText !== text) await writeFile(file, text);
     return { saved: true };
   });
 }
