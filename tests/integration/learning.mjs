@@ -45,6 +45,12 @@ test('教材检索和公式校对',async t=>{
     assert(answer.passages.length>0 && answer.passages.every(hit=>hit.page>=134 && hit.page<=141));
     assert.equal(answerMode({...req,scope:'book',prompt:'请总结整本教材的内容'}),'agent');
     assert.equal((await prepareSearch(paths,{range})).encoded,0);
+    const page=await cachedPage(paths,135);
+    assert.equal(page.source,'ocr');
+    await store.savePage(book.id,135,page.text);
+    const refreshed=await findPassages(paths,'分离超平面',{range:{start:135,end:135}});
+    assert.equal(refreshed[0].source,'text');
+    assert.equal((await prepareSearch(paths,{range})).encoded,0);
     const table={start:353,end:353};
     const {readTextbookPages}=await import('../../server/textbook-pages.mjs');
     await readTextbookPages(paths,table);

@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { checkPath, cleanEnvironment } from './course-files.mjs';
 import { ocrLanguage, recognizeImage } from './reference-text.mjs';
 import { textbookStorage } from './textbook-index.mjs';
+import {pageChanged} from './learning/index-changes.mjs';
 
 const execute = promisify(execFile);
 const script = fileURLToPath(new URL('../skills/textbook-parse/scripts/read-pages.mjs', import.meta.url));
@@ -103,6 +104,7 @@ async function saveExtracted(root, cache, entry, signal) {
     await writeFile(temp, body, { signal, flag: 'wx', mode: 0o600 });
     signal.throwIfAborted();
     await rename(temp, path);
+    pageChanged(root,entry.page);
   } finally {
     await rm(temp, { force: true });
   }

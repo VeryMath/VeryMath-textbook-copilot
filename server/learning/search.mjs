@@ -5,6 +5,7 @@ import { cachedPage } from '../textbook-pages.mjs';
 import { checkPath } from '../course-files.mjs';
 import { localInference } from './worker.mjs';
 import { openLearning,transaction } from './database.mjs';
+import {pageVersion,markIndexed,changesInRange} from './index-changes.mjs';
 
 const revision='minilm-2c4055b-2';
 const running=new Map();
@@ -85,6 +86,7 @@ export async function prepareSearch(context,{range,signal,onProgress}={}) {
     let encoded=0, updated=0;
     for(let page=start;page<=end;page++) {
       signal?.throwIfAborted();
+      const version=pageVersion(context.courseDir,page);
       const item=await cachedPage(context,page,signal);
       const title=(headings.get(page)??[]).join(' · ').slice(0,500);
       const digest=createHash('sha256').update(JSON.stringify([revision,context.sha256,title,item.source,item.text])).digest('hex');
@@ -108,6 +110,7 @@ export async function prepareSearch(context,{range,signal,onProgress}={}) {
         updated++;
         encoded+=rows.length;
       }
+      markIndexed(context.courseDir,page,version);
       onProgress?.({page,end,encoded,updated});
     }
     const {pages,passages}=db.prepare('SELECT count(DISTINCT page) pages, count(*) passages FROM passages WHERE page BETWEEN ? AND ?').get(start,end);
@@ -149,6 +152,12 @@ export async function findPassages(context,query,{range,limit=6,signal}={}) {
   const {start,end}=bounds(context,range);
   if(typeof query!=='string' || !query.trim() || query.length>1500 || !Number.isSafeInteger(limit) || limit<1 || limit>20) {
     throw Object.assign(new Error('请输入 1 至 1500 个字符的检索词。'),{status:400});
+  }
+  const changed=changesInRange(context.courseDir,start,end);
+  for(let i=0;i<changed.length;i++){
+    const first=changed[i];
+    while(i+1<changed.length && changed[i+1]===changed[i]+1)i++;
+    await prepareSearch(context,{range:{start:first,end:changed[i]},signal});
   }
   const [vector]=await localInference('embed',[query],signal);
   const needle=normalize(query);

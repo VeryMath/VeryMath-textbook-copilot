@@ -3,6 +3,7 @@ import { getReadingScope } from '../shared/reading-scope.mjs';
 import { validateOutputFile } from './validate-output.mjs';
 import { checkQuizConditions } from './quiz-conditions.mjs';
 import { reviewQuiz } from './learning/quiz-check.mjs';
+import {pageChanged} from './learning/index-changes.mjs';
 import { chmod, copyFile, cp, lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
@@ -973,8 +974,12 @@ export async function updateTextbook(id, value) {
   return serial(id, async () => {
     const latest = await readJson(resolve(record.courseDir, 'textbook/course.json'));
     const outline = resolve(record.courseDir, 'textbook/outline.json');
-    if (value.chapters !== undefined && !isDeepStrictEqual(value.chapters, await readJson(outline))) {
-      await writeJson(outline, value.chapters);
+    if (value.chapters !== undefined) {
+      const previous=await readJson(outline,[]);
+      if(!isDeepStrictEqual(value.chapters,previous)){
+        await writeJson(outline,value.chapters);
+        for (const item of [...previous,...value.chapters]) pageChanged(record.courseDir,item.page);
+      }
     }
     if (value.totalPages !== undefined && latest.totalPages !== value.totalPages) {
       latest.totalPages = value.totalPages;
@@ -993,7 +998,10 @@ export async function savePage(id, page, text) {
     let savedText;
     try { savedText = await readFile(file, 'utf8'); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
-    if (savedText !== text) await writeFile(file, text);
+    if (savedText !== text) {
+      await writeFile(file, text);
+      pageChanged(record.courseDir,page);
+    }
     return { saved: true };
   });
 }
