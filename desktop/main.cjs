@@ -4,6 +4,7 @@ const { createWriteStream } = require('node:fs');
 const { mkdir, readFile, writeFile } = require('node:fs/promises');
 const { join } = require('node:path');
 const { homedir } = require('node:os');
+const { attachSlidePrinter } = require('./print-slides.cjs');
 
 app.setName('VeryMath');
 let window;
@@ -55,12 +56,13 @@ async function startService() {
   const sep = isWin ? ';' : ':';
   const extraPaths = isWin ? [] : ['/opt/homebrew/bin', '/usr/local/bin', '/Library/TeX/texbin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'];
   const environment = { ...process.env,
-    ELECTRON_RUN_AS_NODE: '1', COURSE_COPILOT_HOME: dataDirectory, HOST: '127.0.0.1', PORT: '0',
+    ELECTRON_RUN_AS_NODE: '1', VERY_MATH_SLIDE_PRINT: '1', COURSE_COPILOT_HOME: dataDirectory, HOST: '127.0.0.1', PORT: '0',
     PATH: [...new Set([process.env.PATH, ...extraPaths, join(homedir(), '.local/bin')].filter(Boolean))].join(sep),
   };
   service = spawn(process.execPath, [join(app.getAppPath(), 'server/index.mjs')], {
     cwd: app.getAppPath(), env: environment, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   });
+  attachSlidePrinter(service);
   service.stdout.pipe(log, { end: false });
   service.stderr.pipe(log, { end: false });
   service.on('exit', () => {

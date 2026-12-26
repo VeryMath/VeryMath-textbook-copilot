@@ -9,6 +9,7 @@ import { ModelRuntime, createAgentSession, SessionManager, SettingsManager } fro
 import { getStorageInfo, saveAgentSettings, resolveCourseFile, getCourseReferences, getState } from './course-store.mjs';
 import { getLatexEnvironment } from './latex-environment.mjs';
 import { selectMode, streamAnswer } from './answer.mjs';
+import { canPrintSlides } from './slide-pdf.mjs';
 import { slideTemplates, slideTemplateDirectory, selectSlideTemplate } from './slide-templates.mjs';
 import { createPiTools, createCourseResourceLoader } from './pi-tools.mjs';
 import { tutoringSkills } from './skills/tutoring.mjs';
@@ -354,7 +355,7 @@ export async function* runPiAgent(request, context) {
 本轮课件模板：${templateTitle}。模板资源目录：${slideTemplateDirectory}。
 模板选择来源：${request.templateId ? '用户在界面中的选择' : request.artifact?.kind === 'slides' ? '沿用已有课件版式' : '新建课件默认模板'}。新建课件时，将该目录的 preamble.tex 和 themes/${template.id}.tex 复制到本次课件项目，后者保存为 theme.tex。章节入口加载 preamble.tex。学科符号与图形写入本次项目的源文件。
 修改已有课件时，先读取其 sourceUrl 对应的源码 ZIP。保持已有内容及教材记号，按用户要求修改；选择了新模板时更新 theme.tex 并核对排版。用户正文明确指定版式时按正文执行，并在结果 templateId 中写入实际采用的模板 ID；自行设计的版式省略该字段。
-当前 PDF 隔离编译暂不可用。交付 slides:[{title,content}] 文字课件，并保存 LaTeX 源码；不要声称生成了 PDF。源码 ZIP 使用 package_sources 打包，修改已有源码先用 extract_sources 展开。
+保存 LaTeX 源码，使用 package_sources 打包，修改已有源码先用 extract_sources 展开。讲义的 slides 数组使用 Markdown 和数学公式。每页只讲一个重点，禁止插入外部图片。不要自行执行编译命令。
 ` : '';
     const teachingInstructions = await readFile(new URL('./prompts/course-tutor.md', import.meta.url), 'utf8');
     const instructions = `${teachingInstructions}
@@ -371,7 +372,7 @@ ${referenceInstructions}
 ${slidesInstructions}
 可用 Skills：${JSON.stringify(skills.map(({ title, path }) => ({ title, path })))}
 需要保存学习资料时，每完成一份就调用 publish_material，参数 artifact 是完整的资料对象，包含 kind 和 title。服务自动分配编号并登记到栏目。需要下载的附件先放在本轮对应的成品目录。多份资料分别提交，保留原题所有条件、单位、样本和类别标签。
-根据结果选择 kind 及字段：markdown 使用 content；quiz 使用 questions:[{id,prompt,knowledgePoint?,difficulty?,page?,hints?,answer?,explanation?}]；mindmap 使用 nodes:[{id,label,page?}]、edges:[{source,target,label?}]；knowledge-graph 必须读取知识图谱 Skill 及其 references/schema.md，使用 schemaVersion:2；PDF 课件使用 kind:slides、chapters:[{title,url,filename?}]；文字课件使用 kind:slides、slides:[{title,content}]；video 或 file 使用 url 和可选 filename。
+markdown 使用 content。quiz 使用 questions:[{id,prompt,knowledgePoint?,difficulty?,page?,hints?,answer?,explanation?}]。mindmap 使用 nodes:[{id,label,page?}]、edges:[{source,target,label?}]。knowledge-graph 必须读取知识图谱 Skill 及其 references/schema.md，使用 schemaVersion:2。课件传入 kind:slides、slides:[{title,content}]，可附源码 ZIP 的 sourceUrl。${canPrintSlides ? '桌面版会用 slides 正文自动排版并检查 PDF。仅在 publish_material 返回 pdf=true 时告知用户有 PDF。' : '当前服务提供文字课件与源码，不生成 PDF。'}file 使用 url 和可选 filename。
 Skill 中关于写结果 JSON 的要求用 publish_material 完成。请勿重复写结果文件或只提交一份汇总。工具确认成功后才可说明已保存，失败时说明未完成项。不得修改旧资料。
 本界面支持 Markdown 表格、图片，以及逐题练习卡片、上述知识结构和课件资料。静态图可保存为 outputs/notes/ 中的 PNG 或 SVG，并用 Markdown 图片语法引用实际文件。`;
     const structureScope = ['section', 'chapter'].includes(request.scope)

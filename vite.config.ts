@@ -10,6 +10,7 @@ import { getStorageInfo } from './server/course-store.mjs';
 import { createLocalAccess } from './server/http-security.mjs';
 
 export default defineConfig({
+  base: './',
   plugins: [react(), {
     name: 'course-api',
     configResolved(config) {
@@ -42,6 +43,9 @@ export default defineConfig({
   server: { host: '127.0.0.1', port: 5173 },
   preview: { host: '127.0.0.1' },
   build: {
-    rollupOptions: { output: { entryFileNames: 'assets/app.js', chunkFileNames: 'assets/[name].js', assetFileNames: 'assets/[name][extname]' } },
+    rollupOptions: {
+      input: { app:'index.html', print:'print.html' },
+      output: { entryFileNames: 'assets/[name].js', chunkFileNames: 'assets/[name].js', assetFileNames: 'assets/[name][extname]' },
+    },
   },
 });

@@ -7,7 +7,7 @@ description: 使用 LaTeX Beamer 根据教材生成按章组织、可按小节�
 
 ## 目标
 
-在 VeryMath 应用内，当前提供文字课件、LaTeX 源码和源码 ZIP，PDF 隔离编译暂不可用。执行时遵循本轮工具说明和 [课程接入说明](references/course-copilot.md)，保留完整教学内容并明确交付格式。
+在 VeryMath 应用内，使用文字页和 LaTeX 源码 ZIP。桌面版还会用文字页生成 PDF。按照 [课程接入说明](references/course-copilot.md) 提交，依据工具返回值说明交付格式。
 
 依据教材的知识结构，使用 LaTeX Beamer 编写并编译章节课件，支持教师自行选取、组合和讲解。默认交付 PDF 幻灯片，每个 PDF 页面对应一张幻灯片，默认采用 16:9 横向页面。课件的组织依据是教材章节、小节及知识内容。每章的页数由内容和讲解所需的展开程度决定。
 

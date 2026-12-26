@@ -2,6 +2,7 @@ import { Type } from 'typebox';
 import { randomUUID } from 'node:crypto';
 import { defineTool, createExtensionRuntime } from '@earendil-works/pi-coding-agent';
 import { readFile, writeFile, readdir, mkdir, lstat, realpath, copyFile } from 'node:fs/promises';
+import { canPrintSlides, printSlidePdf } from './slide-pdf.mjs';
 import { createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { resolve, relative, dirname, extname, sep } from 'node:path';
@@ -244,6 +245,20 @@ export async function createPiTools(context) {
     }
   }
   const submitted = new Map();
+  async function register(item, taskSignal) {
+    const id = randomUUID();
+    if (item.kind === 'slides' && !item.chapters?.length && canPrintSlides) {
+      const templateId = request.templateId ?? item.templateId ?? request.artifact?.templateId ?? 'navy';
+      const pdf = await printSlidePdf({title:item.title,slides:item.slides,templateId}, taskSignal);
+      taskSignal.throwIfAborted();
+      const url = `slides/${resultId}/${id}.pdf`;
+      const path = await writablePath(url);
+      await writeFile(path,pdf,{flag:'wx',mode:0o600,signal:taskSignal});
+      item = { ...item, templateId, chapters:[{ title:item.title, url }] };
+    }
+    taskSignal?.throwIfAborted();
+    return context.publishArtifact({ ...item, id });
+  }
   async function publish(artifact, taskSignal) {
     if (!context.publishArtifact) fail('当前服务没有启用资料登记。');
     taskSignal?.throwIfAborted();
@@ -254,7 +269,7 @@ export async function createPiTools(context) {
     if (submitted.has(key)) return submitted.get(key);
     if (submitted.size >= 20) fail('单次制作最多登记 20 份资料。');
     taskSignal?.throwIfAborted();
-    const saving = context.publishArtifact({ ...item, id: randomUUID() });
+    const saving = register(item, taskSignal);
     submitted.set(key, saving);
     try { return await saving; }
     catch (error) { submitted.delete(key); throw error; }
@@ -264,7 +279,7 @@ export async function createPiTools(context) {
       artifact: Type.Object({ kind: Type.String(), title: Type.String() }, { additionalProperties: true }),
     }), async ({artifact}, taskSignal) => {
       const saved = await publish(artifact, taskSignal);
-      return response({ id: saved.id, kind: saved.kind, title: saved.title });
+      return response({ id: saved.id, kind: saved.kind, title: saved.title, pdf: Boolean(saved.chapters?.length) });
     }));
   }
   tools.push(tool('validate_result', '检查本次结果文件中的图谱结构、页码与文件引用。', Type.Object({}), async () => {
