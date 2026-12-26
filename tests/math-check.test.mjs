@@ -60,3 +60,21 @@ test('凸二次规划核对原始可行性、乘子、驻点和互补松弛',asy
   assert.equal((await verify({...qp,multipliers:[0]})).status,'contradicted');
   assert.equal((await verify({...qp,solution:[2],multipliers:[4]})).status,'contradicted');
 });
+
+test('只提供原始数据即可独立求解三种样本位置，结果必须通过精确证书检查',async()=>{
+  for(const [x,y,b] of [[4,3,'-2'],[5,4,'-2'],[2,2,'-3']]){
+    const result=await verify({kind:'linear-svm',solve:true,points:[[3,3],[x,y],[1,1]],labels:[1,1,-1]});
+    assert.equal(result.status,'verified');
+    assert.deepEqual(result.evidence.solution,b==='-2'?['1/2','1/2',b]:['1','1',b]);
+    assert.deepEqual(result.evidence.multipliers,b==='-2'?['1/4','0','1/4']:['0','1','1']);
+  }
+});
+
+test('独立求解含耦合项的凸二次规划，非凸和不可行问题不得通过',async()=>{
+  const problem={kind:'quadratic',solve:true,Q:[[2,1],[1,2]],c:[-3,-3],A:[[1,1]],b:[1]};
+  const result=await verify(problem);
+  assert.equal(result.status,'verified');
+  assert.deepEqual(result.evidence.solution,['1/2','1/2']);
+  assert.equal((await verify({...problem,Q:[[1,2],[2,1]]})).status,'unverified');
+  assert.equal((await verify({...problem,A:[[1,1],[-1,-1]],b:[1,-2]})).status,'unverified');
+});

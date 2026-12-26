@@ -22,7 +22,7 @@ function positiveSemidefinite(Q) {
   return true;
 }
 
-export function checkOptimality(input,{rational,requireCondition}) {
+export async function checkOptimality(input,{rational,requireCondition}) {
   function vector(values,n) {
     requireCondition(Array.isArray(values)&&values.length===n,'向量长度与题目维度不一致。');
     return values.map(v=>{
@@ -36,10 +36,9 @@ export function checkOptimality(input,{rational,requireCondition}) {
   }
   const svm=input.kind==='linear-svm';
   const m=svm?input.points?.length:input.A?.length;
-  const n=svm?input.weights?.length:input.solution?.length;
+  const n=svm?input.points?.[0]?.length:input.Q?.length;
   requireCondition(Number.isInteger(m)&&m>=0&&m<=100 && Number.isInteger(n)&&n>0&&n<=16,'支持 1 至 16 个变量及至多 100 个约束。');
-  const multipliers=vector(input.multipliers,m);
-  let Q,c,A,b,solution;
+  let Q,c,A,b;
   if(svm){
     const labels=vector(input.labels,m);
     requireCondition(labels.every(v=>v.abs().equals(1)) && labels.some(v=>v.equals(1)) && labels.some(v=>v.equals(-1)),
@@ -49,17 +48,31 @@ export function checkOptimality(input,{rational,requireCondition}) {
     A=samples.map((row,i)=>[...row,new Fraction(1)].map(v=>v.mul(labels[i]).neg()));
     b=labels.map(()=>new Fraction(-1));
     c=Array(n+1).fill(zero);
-    solution=[...vector(input.weights,n),rational(input.bias)];
   }else{
     Q=matrix(input.Q,n,n);
     c=vector(input.c,n);
     A=matrix(input.A,m,n);
     b=vector(input.b,m);
-    solution=vector(input.solution,n);
     requireCondition(Q.every((row,i)=>row.every((v,j)=>v.equals(Q[j][i]))),'请提供对称矩阵 Q。');
     requireCondition(positiveSemidefinite(Q),'Q 不能确认为半正定矩阵，不据此判断全局最优性。');
   }
+  if(input.solve===true) {
+    const {solveQuadratic}=await import('./solve-qp.mjs');
+    const candidate=await solveQuadratic({Q,c,A,b},requireCondition);
+    const result=certify({Q,c,A,b,svm,...candidate});
+    if(result.status!=='verified') return {status:'unverified',summary:'数值解未能通过精确 KKT 核验。请检查数据或手动提供精确候选解和乘子。'};
+    result.evidence.solution=candidate.solution.map(v=>v.toFraction());
+    result.evidence.multipliers=candidate.multipliers.map(v=>v.toFraction());
+    result.evidence.svm=svm;
+    return result;
+  }
+  const solution=svm?[...vector(input.weights,n),rational(input.bias)]:vector(input.solution,n);
+  return certify({Q,c,A,b,svm,solution,multipliers:vector(input.multipliers,m)});
+}
+
+function certify({Q,c,A,b,svm,solution,multipliers}) {
   const active=[];
+  const m=A.length;
   for(let i=0;i<m;i++) {
     const slack=b[i].sub(dot(A[i],solution));
     if(slack.compare(0)<0) return failed(`第 ${i+1} 个${svm?'样本不满足分类间隔约束':'不等式约束未满足'}。`,slack);

@@ -143,7 +143,8 @@ export interface StudyTask {
 export interface CheckResult {
   status:'verified'|'contradicted'|'unverified';
   summary:string;
-  evidence?:{point?:Record<string,string>;actual?:string;claimed?:string;objective?:string;active?:number[];marginSquared?:string;residual?:string};
+  evidence?:{point?:Record<string,string>;actual?:string;claimed?:string;objective?:string;active?:number[];marginSquared?:string;residual?:string;
+    solution?:string[];multipliers?:string[];svm?:boolean};
 }
 export interface QuizQuestion {
   mathCheck?: {kind:'derivative'|'identity'|'value';expression:string;variable?:string;at?:Record<string,string>};

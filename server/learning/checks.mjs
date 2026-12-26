@@ -119,9 +119,9 @@ function compare(input) {
     evidence:{degrees:Object.fromEntries(variables.map((k,i)=>[k,degrees[i]])),checked}};
 }
 
-export function checkMath(input) {
+export async function checkMath(input) {
   try {
-    if(['linear-svm','quadratic'].includes(input?.kind)) return checkOptimality(input,{rational,requireCondition});
+    if(['linear-svm','quadratic'].includes(input?.kind)) return await checkOptimality(input,{rational,requireCondition});
     requireCondition(['identity','derivative','value'].includes(input?.kind),'未选择可核验的问题类型。');
     return compare(input);
   } catch(error) {

@@ -25,6 +25,8 @@ export function CheckFeedback({result}:{result:CheckResult}) {
     <p>{result.summary}</p>
     {e?.point && Object.keys(e.point).length>0 && <p>取 {Object.entries(e.point).map(([key,value])=>key+' = '+value).join('，')}</p>}
     {e?.actual && <p>计算值 {e.actual}，提交值 {e.claimed}</p>}
+    {e?.solution && <p>{e.svm?`w = [${e.solution.slice(0,-1).join(', ')}]，b = ${e.solution.at(-1)}`:`x = [${e.solution.join(', ')}]`}</p>}
+    {e?.multipliers && <p>乘子 = [{e.multipliers.join(', ')}]</p>}
     {e?.objective && <p>目标值 {e.objective}，取等号的约束编号 {e.active?.join('、')||'无'}</p>}
     {e?.marginSquared && <p>几何间隔的平方 {e.marginSquared}</p>}
     {e?.residual && <p>检验值 {e.residual}</p>}
@@ -42,13 +44,14 @@ export default function MathCheck() {
   const symbolic=['identity','derivative','value'].includes(mode);
   function update(next:Record<string,string>) {setResult(undefined);setError('');setValues(next);}
   useEffect(()=>()=>request.current?.abort(),[]);
-  async function verify() {
+  async function verify(solve=false) {
     const controller=new AbortController();
     request.current=controller;
     setWorking(true);setError('');setResult(undefined);
     try {
-      const input:Record<string,unknown>={kind:mode};
+      const input:Record<string,unknown>={kind:mode,solve};
       for (const key of Object.keys(examples[mode])) {
+        if(solve && ['weights','bias','solution','multipliers'].includes(key)) continue;
         const raw=values[key]?.trim();
         if (!raw) throw new Error('请填写'+names[key]+'。');
         if (['expression','answer','variable','bias'].includes(key)) input[key]=raw;
@@ -75,12 +78,13 @@ export default function MathCheck() {
         </div>
         {symbolic?<p>支持有理系数多项式。使用单个字母表示变量，分数可写为 LaTeX 或 1/2。</p>
           :<><Markdown>{mode==='quadratic'?'核对 $\\min_x\\, x^T Q x/2+c^T x$，约束 $Ax\\le b$。':'核对 $y_i(w^T x_i+b)\\ge 1$ 的最大间隔解。样本顺序需要与标签、乘子一致。'}</Markdown>
-            <p>矩阵和向量使用 JSON 数组。精确分数写成带引号的字符串，如 "1/2"。</p></>}
+            <p>矩阵和向量使用 JSON 数组，分数写成 "1/2"。独立求解只使用问题数据，无需填写候选解和乘子。</p></>}
         {Object.entries(examples[mode]).map(([key,example])=><label key={key}>{names[key]}
           <input autoComplete="off" value={values[key]??''} placeholder={String(example)} onChange={e=>update({...values,[key]:e.target.value})}/>
         </label>)}
         <div className="study-row">
           <button className="study-action" onClick={()=>void verify()}>{working?'正在核验…':'本机核验'}</button>
+          {!symbolic && <button className="study-action" onClick={()=>void verify(true)}>独立求解</button>}
           <button className="study-link" onClick={()=>update({})}>清空</button>
         </div>
       </fieldset>
