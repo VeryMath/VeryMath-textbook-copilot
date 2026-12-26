@@ -57,5 +57,13 @@ test('教材检索和公式校对',async t=>{
     assert((await prepareSearch(paths,{range:table})).passages>1);
     const tableHits=await findPassages(paths,'Index Words',{range:table});
     assert.equal(tableHits[0].page,353);
+    const {searchProgress,stopSearchIndexes}=await import('../../server/learning/search.mjs');
+    try {
+      const cold=await buildAnswerContext({...req,scope:'book',pageRange:undefined,prompt:'支持向量机'},
+        {...paths,mode:'answer',signal:AbortSignal.timeout(7500)});
+      assert(cold.passages.some(hit=>hit.page>=134 && hit.page<=141));
+      assert.equal(searchProgress(paths).phase,'indexing');
+      assert.equal(cold.partialIndex,true);
+    } finally {await stopSearchIndexes();}
   });
 });

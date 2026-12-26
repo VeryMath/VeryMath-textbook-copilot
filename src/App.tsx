@@ -270,7 +270,7 @@ export default function App() {
         setMessages(current=>current.map(message=>{
           if(message.id!==assistantId) return message;
           if(event.type==='progress') return {...message,progress:event.message};
-          if(event.type==='sources') return {...message,passages:event.passages};
+          if(event.type==='sources') return {...message,passages:event.passages,partialIndex:event.partialIndex};
           if(event.type==='text') return {...message,content:message.content+event.content,firstTextAt:message.firstTextAt ?? Date.now()};
           if(event.type==='artifact') return {...message,artifacts:[...(message.artifacts||[]).filter(item=>item.id!==event.artifact.id),event.artifact]};
           if(event.type==='done') return {...message,status:'done',progress:undefined,finishedAt:Date.now()};

@@ -4,7 +4,7 @@ import { extname } from 'node:path';
 import { requireContentType } from './http-security.mjs';
 import { indexTextbook } from './textbook-index.mjs';
 import { cachedPage, readTextbookPages } from './textbook-pages.mjs';
-import { findPassages, searchProgress, startSearchIndex } from './learning/search.mjs';
+import { findPassages, searchProgress, beginBackgroundSearch } from './learning/search.mjs';
 import { recognizeRegion, reviewFormula, formulasForPage, formulaImage } from './learning/formulas.mjs';
 import { checkQuestion } from './learning/quiz-check.mjs';
 import { listTasks } from './learning/tasks.mjs';
@@ -227,7 +227,7 @@ export async function handleCourseApi(req, res) {
         const paths = await getCoursePaths(id);
         const index=await indexTextbook(paths);
         json(res,200,index);
-        void startSearchIndex({...paths,totalPages:index.totalPages}).catch(error=>console.error('教材检索索引未完成',error.message));
+        beginBackgroundSearch({...paths,totalPages:index.totalPages});
       } else if (action==='search') {
         method(req,'GET','POST');
         const paths=await getCoursePaths(id);
@@ -236,7 +236,7 @@ export async function handleCourseApi(req, res) {
           const {query,range}=await body(req);
           const progress=searchProgress(paths);
           if(progress.phase==='error') fail(422,progress.message);
-          if(progress.phase==='idle') void startSearchIndex(paths).catch(error=>console.error('检索索引未完成',error.message));
+          if(progress.phase==='idle') beginBackgroundSearch(paths);
           const hits=await findPassages(paths,query,{range});
           json(res,200,{hits,progress:searchProgress(paths)});
         }

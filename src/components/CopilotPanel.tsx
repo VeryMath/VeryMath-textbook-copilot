@@ -116,7 +116,7 @@ export default function CopilotPanel(props: Props) {
         {message.role === 'assistant' && <div className="message-name"><Sparkles size={14}/> Copilot</div>}
         {message.references?.length ? <div className="message-references">{message.references.map(reference => <a key={reference.id} href={reference.url} target="_blank" rel="noreferrer"><FileText size={12}/>{reference.title}</a>)}</div> : null}
         {message.content && <Markdown book={book}>{message.content}</Markdown>}
-        {message.passages?.length ? <div className="answer-passages">所用教材片段{message.passages.map(p=>
+        {message.passages?.length ? <div className="answer-passages">{message.partialIndex?'本次仅检索已处理页面':'所用教材片段'}{message.passages.map(p=>
           <button key={p.page} title={p.text} onClick={()=>props.onPassage(p)}>第 {p.page} 页</button>)}</div> : null}
         {message.status === 'running' && <TaskProgress message={message}/>}
         {(message.status === 'error' || message.status === 'stopped') && <div className="message-error"><AlertCircle size={15}/><span>{message.progress || '暂时无法完成，请稍后重试。'}</span></div>}

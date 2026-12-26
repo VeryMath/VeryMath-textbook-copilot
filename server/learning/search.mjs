@@ -125,7 +125,8 @@ export function startSearchIndex(context) {
   status.set(key,{phase:'indexing',page:0,end:context.totalPages});
   const promise=prepareSearch(context,{signal:controller.signal,onProgress:data=>status.set(key,{phase:'indexing',...data})})
     .then(data=>{status.set(key,{phase:'ready',...data});return data;},error=>{
-      status.set(key,{phase:'error',message:error.message});
+      if (controller.signal.aborted) status.delete(key);
+      else status.set(key,{phase:'error',message:error.message});
       throw error;
     }).finally(()=>running.delete(key));
   running.set(key,{controller,promise});
@@ -137,7 +138,16 @@ export function searchProgress(context) {
 }
 
 export function stopSearchIndexes() {
-  for(const job of running.values()) job.controller.abort();
+  const jobs=[...running.values()];
+  for(const job of jobs) job.controller.abort();
+  return Promise.allSettled(jobs.map(job=>job.promise));
+}
+
+export function beginBackgroundSearch(context) {
+  if (!context.totalPages || running.has(context.courseDir)) return;
+  void startSearchIndex(context).catch(error=>{
+    if(error.name!=='AbortError') console.error('教材检索索引未完成',error.message);
+  });
 }
 
 function scoreVector(bytes,query) {
@@ -153,7 +163,9 @@ export async function findPassages(context,query,{range,limit=6,signal}={}) {
   if(typeof query!=='string' || !query.trim() || query.length>1500 || !Number.isSafeInteger(limit) || limit<1 || limit>20) {
     throw Object.assign(new Error('请输入 1 至 1500 个字符的检索词。'),{status:400});
   }
-  const changed=changesInRange(context.courseDir,start,end);
+  const progress=searchProgress(context);
+  // 尚未处理的页由后台任务负责。当前请求只刷新已经索引过、随后又有变动的页面。
+  const changed=changesInRange(context.courseDir,start,progress.phase==='indexing'?Math.min(end,progress.page):end);
   for(let i=0;i<changed.length;i++){
     const first=changed[i];
     while(i+1<changed.length && changed[i+1]===changed[i]+1)i++;

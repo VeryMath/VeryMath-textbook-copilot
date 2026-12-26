@@ -179,7 +179,7 @@ export interface Passage {
 }
 
 export type SkillEvent =
-  | { type:'sources'; passages:Passage[] }
+  | { type:'sources'; passages:Passage[]; partialIndex?:boolean }
   | { type: 'progress'; message: string }
   | { type: 'text'; content: string }
   | { type: 'artifact'; artifact: Artifact }
@@ -187,6 +187,7 @@ export type SkillEvent =
   | { type: 'error'; message: string };
 
 export interface Message {
+  partialIndex?: boolean;
   passages?: Passage[];
   id: string;
   role: 'user' | 'assistant';
