@@ -34,6 +34,8 @@ test('参考答案必须绑定题干中的原式，按题中答案独立核验',
   assert.equal((await checkQuestion(card)).status,'verified');
   assert.equal((await checkQuestion(card,'$2x$')).status,'contradicted');
   assert.equal((await checkQuestion({...card,mathCheck:{...card.mathCheck,expression:'x^3'}})).status,'unverified');
+  assert.equal((await checkQuestion({...card,answer:'$0$',mathCheck:{...card.mathCheck,variable:'y'}})).status,'unverified');
+  assert.equal((await checkQuestion({...card,prompt:'请计算 $x^2/2$ 在 x=2 处的导数。'})).status,'unverified');
   await assert.rejects(reviewQuiz([{...card,answer:'$2x$'}]),/第 1 题/);
   assert.equal((await checkQuestion({prompt:card.prompt,answer:card.answer})).status,'unverified');
 });

@@ -17,7 +17,18 @@ export async function checkQuestion(question,answer=question.answer,signal) {
   const written=[];
   visit(parser.parse(question.prompt),['math','inlineMath'],node=>written.push(compact(node.value)));
   if(!written.includes(compact(spec.expression))) return unavailable('核验所用原式与题干公式不一致。');
-  if(spec.kind==='derivative' && !/求导|导数|differentiat|derivative/i.test(question.prompt)) return unavailable('题目未明确要求求导。');
+  if(spec.kind==='derivative'){
+    const sentence=question.prompt.replace(/[\s$]/gu,'');
+    if(!/求导|导数|differentiat|derivative/i.test(sentence) ||
+      /在.+处|处的|阶导|二次求导|多元求导|secondderivative|at[a-z]=/i.test(sentence)) {
+      return unavailable('需要核对求导的阶数、变量或取值。');
+    }
+    const declared=sentence.match(/(?:关于|对|相对于|withrespectto)([A-Za-z])(?:求导|的导数|[，。,.]|$)/i)?.[1];
+    const names=new Set(spec.expression.replace(/\\[a-zA-Z]+/g,'').match(/[a-zA-Z]/g)??[]);
+    if (declared ? declared!==spec.variable : names.size!==1 || !names.has(spec.variable)) {
+      return unavailable('求导变量与题干未明确对应。');
+    }
+  }
   if(spec.kind==='value' && (!spec.at || !Object.entries(spec.at).every(([k,v])=>written.includes(compact(k+'='+v))))) {
     return unavailable('代入条件未在题面中逐项给出。');
   }
