@@ -151,11 +151,7 @@ export async function getPiAgentStatus(refresh = false) {
     const path = Object.hasOwn(saved.skillPaths || {}, skill.id) ? saved.skillPaths[skill.id] || null : skill.path;
     return { ...skill, path, configured: skill.id !== 'video' && await readable(path), ...(skill.id === 'slides' ? { templates: slideTemplates } : {}) };
   }));
-  const latex = {
-    ...await getLatexEnvironment(refresh),
-    ready: false,
-    message: '可以生成文字课件和 LaTeX 源码。PDF 隔离编译暂不可用。',
-  };
+  const latex = refresh ? await getLatexEnvironment(true) : undefined;
 
   if (needsCredential) connected = false;
   const phase = connected ? 'connected' : authStatus ? 'not-configured' : 'disconnected';
@@ -306,7 +302,7 @@ export async function* runPiAgent(request, context) {
   if (activeRun || configuringProvider) fail(409, 'Agent 正在处理另一个操作。');
   activeRun = true;
   try {
-    const status = await getPiAgentStatus(true);
+    const status = context.status ?? await getPiAgentStatus();
     if (!status.connected) fail(503, status.message);
 
     const resultId = randomUUID();
@@ -385,7 +381,7 @@ ${rangeInstructions}
 ${JSON.stringify({ chapter: request.chapter, totalPages: context.totalPages, pageRange: request.pageRange, pageText: request.pageText, selectedText: request.selectedText, history: request.history, currentArtifact: request.artifact })}`;
 
     yield { type: 'progress', message: `已连接 ${status.name}，正在阅读课程上下文…` };
-    if (template) yield { type: 'progress', message: `${templateTitle}。${status.latex.message}` };
+    if (template) yield { type: 'progress', message: `${templateTitle}。正在准备课件内容与源码。` };
 
     const model = modelRuntime.getModel(status.config.provider, status.config.model) || (await modelRuntime.getAvailable()).find(m => m.provider === status.config.provider);
     if (!model) fail(503, '没有找到可用的模型，请检查 API Key 配置。');

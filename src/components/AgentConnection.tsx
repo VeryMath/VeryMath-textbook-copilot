@@ -161,11 +161,11 @@ export default function AgentConnection({ status, active, busy, onChange }: Prop
 
     <details className="agent-details">
       <summary>课件编译环境<span>PDF 编译暂不可用</span><ChevronDown size={15}/></summary>
-      <p>{status?.latex?.message || '刷新状态以检查课件编译环境。'}</p>
+      <p>{status?.latex?.message || '需要时可单独检查本机的 XeLaTeX、宏包和字体。'}</p>
       {status?.latex?.engine && <p>XeLaTeX：<code>{status.latex.engine}</code></p>}
       {status?.latex?.version && <p>{status.latex.version}</p>}
       {status?.latex?.preferredMathFonts && <p>已找到 Computer Modern 和 AMS Fonts 数学字体。</p>}
-      <button className="agent-refresh" disabled={locked} onClick={() => void perform('检查课件环境', () => getAgentStatus(), '课件编译环境已检查。')}><RefreshCw size={14}/>重新检查</button>
+      <button className="agent-refresh" disabled={locked} onClick={() => void perform('检查课件环境', () => getAgentStatus(undefined, true), '课件编译环境已检查。')}><RefreshCw size={14}/>检查课件环境</button>
     </details>
 
     <details className="agent-details skill-paths">

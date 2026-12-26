@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookMarked, BookOpen, Bookmark, Check, ChevronDown, ChevronRight, ChevronsLeft, FileText, FolderOpen, Network, Waypoints, LibraryBig, LoaderCircle, Menu, PanelLeft, Plus, Presentation, Search, Settings2, Sparkles, Upload, X, CircleHelp, History, AlertCircle } from 'lucide-react';
 import type { Artifact, Book, Chapter, ConversationInfo, CourseReference, Message, PageRange, ReadingState, Scope, SkillId, SkillInfo } from './lib/types';
-import { getAgentStatus, getSkills, runSkill, skillsFromStatus, type AgentStatus } from './lib/skill-client';
+import { getAgentStatus, runSkill, skillsFromStatus, type AgentStatus } from './lib/skill-client';
 import { editMindmapNode, getConversation, listConversations, saveBookMetadata, savePageText, uploadBook } from './lib/storage';
 import { useCourseWorkspace } from './lib/useCourseWorkspace';
 import { pageRangeError } from '../shared/page-range.mjs';
@@ -84,8 +84,10 @@ export default function App() {
 
   useEffect(() => {
     const abort = new AbortController();
-    getSkills(abort.signal).then(setSkills).catch(() => {});
-    getAgentStatus(abort.signal).then(setAgentStatus).catch(() => {});
+    getAgentStatus(abort.signal).then(status => {
+      setAgentStatus(status);
+      setSkills(skillsFromStatus(status));
+    }).catch(error => { if (!abort.signal.aborted) setToast(error.message); });
     return () => { abort.abort(); controller.current?.abort(); };
   }, []);
   useEffect(() => {

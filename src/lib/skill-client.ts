@@ -38,8 +38,8 @@ export function getSkills(signal?: AbortSignal): Promise<SkillInfo[]> {
   return getJson('/api/skills', signal);
 }
 
-export function getAgentStatus(signal?: AbortSignal): Promise<AgentStatus> {
-  return getJson('/api/agent/status', signal);
+export function getAgentStatus(signal?: AbortSignal, checkLatex = false): Promise<AgentStatus> {
+  return getJson(checkLatex ? '/api/agent/status?latex=check' : '/api/agent/status', signal);
 }
 
 async function agentAction(action: string, value: unknown = {}, method = 'POST'): Promise<AgentStatus> {

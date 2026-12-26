@@ -112,7 +112,8 @@ async function writeEvent(res, event, signal) {
   }
 }
 
-async function runAgent(req, res, request, skills) {
+async function runAgent(req, res, request, status) {
+  const skills = status.skills.filter(item => item.configured).map(({ configured, ...item }) => item);
   const paths = await getCoursePaths(request.book.id);
   if (request.scope === 'range') {
     const error = pageRangeError(request.pageRange, paths.totalPages);
@@ -139,7 +140,7 @@ async function runAgent(req, res, request, skills) {
     saveGeneratedArtifact = await createGeneratedArtifactSaver(request.book.id, request);
     controller.signal.throwIfAborted();
     for await (const rawEvent of codingAgent(request, {
-      signal: controller.signal, ...paths, skills,
+      signal: controller.signal, ...paths, skills, status,
       ...saveGeneratedArtifact.knowledgeGraphContext,
       outputUrl: (filename) => outputUrl(request.book.id, filename),
     })) {
@@ -231,7 +232,8 @@ async function handleApi(req, res, next) {
   }
   if (pathname === '/api/agent/status') {
     if (req.method !== 'GET') throw new HttpError(405, '此地址仅支持 GET。');
-    return sendJson(res, 200, await getAgentStatus(true));
+    const checkLatex = new URL(req.url, 'http://localhost').searchParams.get('latex') === 'check';
+    return sendJson(res, 200, await getAgentStatus(checkLatex));
   }
   if (pathname === '/api/agent/configure') {
     if (req.method !== 'POST') throw new HttpError(405, '此地址仅支持 POST。');
@@ -256,7 +258,7 @@ async function handleApi(req, res, next) {
     if (!status.connected) return sendJson(res, 503, { error: status.message });
     if (!skill.available) return sendJson(res, 501, { error: `“${skill.title}”的 Skill 尚未配置，请打开工作区设置，填写真实 SKILL.md 路径。` });
     if (req.aborted || res.destroyed) return;
-    return runAgent(req, res, request, status.skills.filter((item) => item.configured).map(({ configured, ...item }) => item));
+    return runAgent(req, res, request, status);
   }
   throw new HttpError(404, '没有找到这个接口。');
 }
