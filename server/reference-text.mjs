@@ -22,8 +22,8 @@ const officeNamespaces = {
 };
 
 const execute = promisify(execFile);
-async function command(name, args, signal) {
-  try { return (await execute(name, args, { signal, timeout: 120000, maxBuffer: 32 * 1024 * 1024 })).stdout; }
+async function command(name, args, signal, env) {
+  try { return (await execute(name, args, { signal, env, timeout: 120000, maxBuffer: 32 * 1024 * 1024 })).stdout; }
   catch (error) {
     if (error.code === 'ENOENT') throw new Error(`缺少 ${name} 程序，请安装后重新提取。`);
     if (signal.aborted) throw signal.reason;
@@ -147,12 +147,16 @@ async function readOfficeParagraphs(readXml, filename, namespace) {
   });
   return paragraphs;
 }
-async function ocrLanguage(signal) {
-  const output = await command('tesseract', ['--list-langs'], signal);
+export async function ocrLanguage(signal, env) {
+  const output = await command('tesseract', ['--list-langs'], signal, env);
   const languages = output.split(/\r?\n/).map(line => line.trim());
   const chosen = ['chi_sim', 'chi_tra', 'eng'].filter(language => languages.includes(language));
   if (!chosen.length) throw new Error('Tesseract 尚未安装中文或英文语言数据。');
   return { value: chosen.join('+'), message: chosen.some(language => language.startsWith('chi_')) ? '' : '当前文字识别语言为英语；中文扫描资料需要安装 Tesseract 中文语言数据。' };
+}
+
+export async function recognizeImage(path, language, signal, env) {
+  return (await command('tesseract', [path, 'stdout', '-l', language.value], signal, env)).trim();
 }
 
 export async function extractReferenceText({ path, format, ocr, signal, onProgress }) {
@@ -229,7 +233,7 @@ export async function extractReferenceText({ path, format, ocr, signal, onProgre
             language ||= await ocrLanguage(signal);
             const image = join(temporary, 'page');
             await command('pdftoppm', ['-f', String(number), '-l', String(number), '-singlefile', '-scale-to', '2200', '-png', path, image], signal);
-            const recognized = (await command('tesseract', [image + '.png', 'stdout', '-l', language.value], signal)).trim();
+            const recognized = await recognizeImage(image + '.png', language, signal);
             if (recognized) { text = recognized; source = 'ocr'; }
             else warnings.push(`第 ${number} 页未识别到文字。`);
           } else needsOcr = true;
@@ -246,7 +250,7 @@ export async function extractReferenceText({ path, format, ocr, signal, onProgre
   } else if (['png', 'jpg', 'jpeg', 'webp'].includes(format)) {
     if (ocr) {
       const language = await ocrLanguage(signal);
-      const text = (await command('tesseract', [path, 'stdout', '-l', language.value], signal)).trim();
+      const text = await recognizeImage(path, language, signal);
       add({ page: 1, text, source: 'ocr' }, 1);
       if (language.message) warnings.push(language.message);
       if (!text) warnings.push('图片中未识别到文字。');

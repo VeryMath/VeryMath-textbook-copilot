@@ -280,9 +280,9 @@ export async function importCourse(stream, filename, legacyId) {
 }
 
 export async function getCoursePaths(id) {
-  const { courseDir, totalPages } = await courseRecord(id);
+  const { courseDir, totalPages, sha256 } = await courseRecord(id);
   return {
-    courseDir, totalPages, textbookPath: await safePath(courseDir, 'textbook.pdf'),
+    courseDir, totalPages, sha256, textbookPath: await safePath(courseDir, 'textbook.pdf'),
     textbookDir: await safePath(courseDir, 'textbook'), outputsDir: await safePath(courseDir, 'outputs'),
   };
 }
@@ -964,8 +964,9 @@ export async function updateTextbook(id, value) {
 }
 
 export async function savePage(id, page, text) {
-  if (!positive(page) || typeof text !== 'string') fail(400, '教材页码或正文格式不正确。');
+  if (!positive(page) || typeof text !== 'string' || !text.trim() || Buffer.byteLength(text) > 1024 * 1024) fail(400, '教材页码或正文格式不正确。');
   const record = await courseRecord(id);
+  if (record.totalPages && page > record.totalPages) fail(400, '页码超出教材范围。');
   return serial(id, async () => {
     await writeFile(resolve(record.courseDir, 'textbook/pages', `${page}.txt`), text);
     return { saved: true };

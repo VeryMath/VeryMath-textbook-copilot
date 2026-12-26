@@ -3,7 +3,9 @@ import { defineTool, createExtensionRuntime } from '@earendil-works/pi-coding-ag
 import { readFile, writeFile, readdir, mkdir, lstat, realpath, copyFile } from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
-import { resolve, relative, dirname, extname, sep, isAbsolute } from 'node:path';
+import { resolve, relative, dirname, extname, sep } from 'node:path';
+import { checkPath, inside, cleanEnvironment } from './course-files.mjs';
+import { readTextbookPages } from './textbook-pages.mjs';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -20,22 +22,6 @@ const maxArchiveBytes = 100 * 1024 * 1024;
 const outputKinds = ['notes', 'slides', 'quizzes', 'mindmaps', 'knowledge-graphs', 'files'];
 const textExtensions = new Set(['.md', '.txt', '.json', '.tex', '.csv', '.svg', '.log']);
 function fail(message) { throw new Error(message); }
-function inside(root, path) {
-  const local = relative(root, path);
-  return local === '' || (!isAbsolute(local) && local !== '..' && !local.startsWith(`..${sep}`));
-}
-async function checkPath(root, path, allowMissing = false) {
-  if (!inside(root, path)) fail('文件超出本次任务允许的目录。');
-  let current = root;
-  for (const part of ['', ...relative(root, path).split(sep).filter(Boolean)]) {
-    if (part) current = resolve(current, part);
-    let info;
-    try { info = await lstat(current); }
-    catch (error) { if (allowMissing && error.code === 'ENOENT') return path; throw error; }
-    if (info.isSymbolicLink() || info.isFile() && info.nlink > 1) fail('任务文件不能使用链接文件。');
-  }
-  return path;
-}
 
 export function createCourseResourceLoader(instructions, skills) {
   const extensions = { extensions: [], errors: [], runtime: createExtensionRuntime() };
@@ -64,19 +50,11 @@ async function pageRange(request, textbookDir, totalPages) {
   return selected;
 }
 
-async function cleanEnvironment(directory) {
-  await mkdir(directory, { recursive: true, mode: 0o700 });
-  return { PATH: '/usr/bin:/bin', HOME: directory, USERPROFILE: directory, TMPDIR: directory, TMP: directory, TEMP: directory,
-    ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR } : {}),
-    ...(process.env.ELECTRON_RUN_AS_NODE === '1' ? { ELECTRON_RUN_AS_NODE: '1' } : {}) };
-}
-
 export async function createPiTools(context) {
   const { request, resultId, resultPath, references = [], skillPaths = [], artifactFiles = [], signal } = context;
   const courseDir = await realpath(context.courseDir);
   const outputsDir = await checkPath(courseDir, resolve(courseDir, 'outputs'));
   const textbookDir = await checkPath(courseDir, resolve(courseDir, 'textbook'));
-  const textbookPath = resolve(courseDir, 'textbook.pdf');
   const taskDir = resolve(outputsDir, '.build', `task-${resultId}`);
   const writeRoots = [taskDir, ...outputKinds.map(kind => resolve(outputsDir, kind, resultId))];
   for (const root of writeRoots) {
@@ -138,7 +116,7 @@ export async function createPiTools(context) {
       start: Type.Integer({ minimum: 1 }), end: Type.Integer({ minimum: 1 }), images: Type.Optional(Type.Union(['none', 'pages', 'all'].map(value => Type.Literal(value)))),
     }), async (params, taskSignal) => {
       if (!range || params.start < range.start || params.end > range.end) fail('页码超出本次选定的教材范围。');
-      return parsePdf(await checkPath(courseDir, textbookPath), params.start, params.end, params.images, `textbook-${params.start}-${params.end}`, taskSignal);
+      return response(await readTextbookPages({ ...context, courseDir }, params, taskSignal, taskDir));
     }),
     tool('read_reference', '读取本次选定辅助资料的正文。PDF 可指定页码；图片通过 read_file 查看。', Type.Object({
       id: Type.String(), start: Type.Optional(Type.Integer({ minimum: 1 })), end: Type.Optional(Type.Integer({ minimum: 1 })),
