@@ -41,7 +41,9 @@ test('同一任务的多份资料独立登记', async t => {
   };
   const map = await firstFile(join(output,'mindmaps'),'mindmap-');
   const graph = await firstFile(join(output,'knowledge-graphs'),'kg-');
-  const summary = await firstFile(join(output,'.build/artifacts'),'result-');
+  const quiz = await firstFile(join(output,'quizzes'),'quiz-');
+  const summary = (await store.getState(book.id)).artifacts.find(item=>item.id===quiz.id && item.kind==='markdown');
+  assert(summary,'原练习卡和原汇总应使用同一个编号');
   assert.equal(map.id,graph.id);
   const request = {book,skillId:'chat',page:134,scope:'range',pageRange:{start:134,end:141}};
   await t.test('碰到同名不同类型的文件保留原资料', async () => {
@@ -80,7 +82,6 @@ test('同一任务的多份资料独立登记', async t => {
     const dir = join(target,'conversations');
     const conversations = await Promise.all((await readdir(dir)).filter(name=>name.endsWith('.json')).map(name=>load(join(dir,name))));
     const prompts = conversations.flatMap(c=>c.messages).filter(m=>m.role==='user' && m.content.includes('5,4') && m.content.includes('2,2'));
-    const quiz = await firstFile(join(output,'quizzes'),'quiz-');
     assert(prompts.length > 0);
     for (const {content:prompt} of prompts) {
       const save = await store.createGeneratedArtifactSaver(book.id,{...request,prompt});
