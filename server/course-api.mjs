@@ -2,8 +2,9 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { requireContentType } from './http-security.mjs';
+import { indexTextbook } from './textbook-index.mjs';
 import {
-  getStorageInfo, updateSettings, listCourses, importCourse, getState, saveState,
+  getStorageInfo, updateSettings, listCourses, importCourse, getState, saveState, getCoursePaths,
   updateTextbook, savePage, resolveCourseFile, listConversations, getConversation, migrateState,
   updateMindmapNode, listReferences, importReference, updateReference, deleteReference, getReferenceFile,
   startReferenceExtraction, searchReferences,
@@ -160,13 +161,17 @@ export async function handleCourseApi(req, res) {
         json(res, 200, await updateMindmapNode(decode(nodeMatch[1]), decode(nodeMatch[2]), decode(nodeMatch[3]), await body(req)));
         return true;
       }
-      const match = /^\/api\/courses\/([^/]+)\/(state|textbook|pages\/(\d+)|outputs\/(.+)|conversations(?:\/([^/]+))?|migrate)$/.exec(path);
+      const match = /^\/api\/courses\/([^/]+)\/(state|textbook|text-index|pages\/(\d+)|outputs\/(.+)|conversations(?:\/([^/]+))?|migrate)$/.exec(path);
       if (!match) fail(404, '没有找到这个课程接口。');
       const id = decode(match[1]);
       const action = match[2];
       if (action === 'state') {
         method(req, 'GET', 'PUT');
         json(res, 200, req.method === 'GET' ? await getState(id) : await saveState(id, await body(req)));
+      } else if (action === 'text-index') {
+        method(req, 'POST');
+        const paths = await getCoursePaths(id);
+        json(res, 200, await indexTextbook(paths));
       } else if (action === 'textbook') {
         method(req, 'GET', 'HEAD', 'PATCH');
         if (req.method === 'PATCH') json(res, 200, await updateTextbook(id, await body(req)));

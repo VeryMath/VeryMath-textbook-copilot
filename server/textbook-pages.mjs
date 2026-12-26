@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { checkPath, cleanEnvironment } from './course-files.mjs';
 import { ocrLanguage, recognizeImage } from './reference-text.mjs';
+import { textbookStorage } from './textbook-index.mjs';
 
 const execute = promisify(execFile);
 const script = fileURLToPath(new URL('../skills/textbook-parse/scripts/read-pages.mjs', import.meta.url));
@@ -24,7 +25,7 @@ async function existingFile(root, path, signal) {
   }
 }
 
-async function pageFromDisk(root, cache, page, signal) {
+async function pageFromDisk(root, cache, index, page, signal) {
   const raw = await existingFile(root, resolve(cache, page + '.json'), signal);
   if (raw !== undefined) {
     const entry = JSON.parse(raw);
@@ -33,6 +34,8 @@ async function pageFromDisk(root, cache, page, signal) {
   }
   const reader = await existingFile(root, resolve(root, 'textbook/pages', page + '.txt'), signal);
   if (reader?.trim()) return { page, text: reader, source: 'text' };
+  const native = await existingFile(root, resolve(index, page + '.txt'), signal);
+  if (native?.trim()) return { page, text: native, source: 'text' };
   const base = resolve(root, 'outputs/.build/textbook-content', 'page-' + page);
   const blocks = await existingFile(root, base + '.json', signal);
   if (blocks) {
@@ -79,12 +82,9 @@ export async function readTextbookPages(context, params, signal = new AbortContr
       || end - start >= 30 || (totalPages && end > totalPages)) throw new Error('请选择教材范围内连续的 1 至 30 页。');
   if (!['none', 'pages', 'all'].includes(images)) throw new Error('无效的图片模式。');
   signal.throwIfAborted();
-  const pdf = await checkPath(root, resolve(root, 'textbook.pdf'));
-  const info = await lstat(pdf);
-  const hash = /^[a-f0-9]{64}$/.test(context.sha256) ? context.sha256 : 'local';
-  const cache = resolve(root, 'textbook/page-cache', ['v1', hash, info.size, Math.trunc(info.mtimeMs)].join('-'));
+  const { pdf, cache, index } = await textbookStorage(context);
   const pages = [];
-  for (let p = start; p <= end; p++) pages.push(await pageFromDisk(root, cache, p, signal));
+  for (let p = start; p <= end; p++) pages.push(await pageFromDisk(root, cache, index, p, signal));
   if (images === 'none' && pages.every(Boolean)) return { start, end, totalPages, pages };
   const parent = await checkPath(root, taskDir ?? resolve(root, 'textbook'));
   const out = await mkdtemp(resolve(parent, '.read-'));

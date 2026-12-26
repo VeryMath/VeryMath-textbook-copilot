@@ -108,4 +108,23 @@ test('两本教材的读页流程', async t => {
       assert(!(await readdir(scan.textbookDir,{recursive:true})).some(file=>file.includes('.writing-')));
     } finally { jobs.unsubscribe(abort); }
   });
+  await t.test('完整索引逐页计数，并发启动只处理一次，重开后复用正文', async () => {
+    const { indexTextbook } = await import('../../server/textbook-index.mjs');
+    const count = launched.length;
+    const [a, b] = await Promise.all([indexTextbook(native), indexTextbook(native)]);
+    assert.deepEqual(a,b);
+    assert.equal(launched.length, count+1);
+    assert.equal(a.totalPages,1087);
+    assert.equal(a.textPages,1063);
+    const reread = await indexTextbook(native);
+    assert.deepEqual(reread,a);
+    const [data] = await (await toolFor(native,47))(47,47);
+    assert.match(data.text,/AI Systems Moment/);
+    assert.equal(launched.length,count+1);
+    const scanned = await indexTextbook(scan);
+    assert.equal(scanned.totalPages,487);
+    assert.equal(scanned.textPages,0);
+    assert.equal(launched.length,count+2);
+    assert.equal((await (await toolFor(scan,135))(135,135))[0].source,'ocr');
+  });
 });

@@ -5,6 +5,7 @@ import { EventBus, PDFLinkService, PDFViewer } from 'pdfjs-dist/web/pdf_viewer.m
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import 'pdfjs-dist/web/pdf_viewer.css';
 import type { Book, Chapter } from '../lib/types';
+import { indexTextbook } from '../lib/storage';
 import './textbook-reader.css';
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -73,12 +74,32 @@ export default function TextbookReader({ book, page, navigationId, onPageChange,
   const [loadPercent, setLoadPercent] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [textNote, setTextNote] = useState('');
+  const [indexStatus, setIndexStatus] = useState('');
+  const [indexDescription, setIndexDescription] = useState('');
+  const [indexFailed, setIndexFailed] = useState(false);
+  const [indexAttempt, setIndexAttempt] = useState(0);
   const [pageErrors, setPageErrors] = useState<Record<number, string>>({});
   const [retry, setRetry] = useState(0);
   const pdf = documentState?.url === book.url ? documentState.pdf : null;
   const totalPages = pdf?.numPages ?? book.totalPages;
   const currentPage = Math.max(1, Math.min(page, totalPages ?? page));
-  const readerNotice = pageErrors[currentPage] || textNote;
+  const readerNotice = pageErrors[currentPage] || indexStatus || textNote;
+  useEffect(() => {
+    const controller = new AbortController();
+    setIndexStatus('正在本机建立教材文字索引，可以继续阅读和提问。');
+    setIndexDescription('');
+    setIndexFailed(false);
+    void indexTextbook(book.id, controller.signal).then(({ totalPages, textPages }) => {
+      if (controller.signal.aborted) return;
+      setIndexStatus('');
+      setIndexDescription(`全书 ${totalPages} 页，${textPages} 页含可直接读取的文字，其他页按需识别。`);
+    }, error => {
+      if (controller.signal.aborted) return;
+      setIndexFailed(true);
+      setIndexStatus('教材索引未完成。' + error.message);
+    });
+    return () => controller.abort();
+  }, [book.id, indexAttempt]);
   const latest = useRef({ currentPage, zoom });
   latest.current = { currentPage, zoom };
   const lastNavigation = useRef(navigationId);
@@ -229,7 +250,7 @@ export default function TextbookReader({ book, page, navigationId, onPageChange,
       if (cancelled) return;
       const text = content.items.map(item => 'str' in item ? item.str + (item.hasEOL ? '\n' : '') : '').join('').trim();
       callbacks.current.onTextChange(book.id, currentPage, text);
-      if (!text) setTextNote('这一页没有可选文字，可在 Copilot 中用“指定页码”处理扫描教材。');
+      if (!text) setTextNote('本页没有可选文字。问答时会优先读取已保存的内容，缺少文字时使用本机 OCR。');
     }).catch(() => {
       if (!cancelled) setTextNote('这一页的文字暂时无法提取，仍可阅读原文。');
     });
@@ -285,7 +306,7 @@ export default function TextbookReader({ book, page, navigationId, onPageChange,
           <label className="reader-page-field">
             <span className="reader-page-label">页码</span>
             <input aria-label="跳转到页码" inputMode="numeric" value={pageInput} onChange={(event) => setPageInput(event.target.value)} onBlur={() => submitPage()} onKeyDown={(event) => { if (event.key === 'Enter') { submitPage(true); event.currentTarget.blur(); } }} disabled={!viewerReady} />
-            <span className="reader-page-total">/ {totalPages ?? '—'}</span>
+            <span className="reader-page-total" title={indexDescription}>/ {totalPages ?? '—'}</span>
           </label>
           <button type="button" className="reader-icon-button" aria-label="下一页" title="下一页" onClick={() => onPageChange(currentPage + 1)} disabled={!viewerReady || currentPage >= (totalPages ?? 1)}>
             <ChevronRight size={17} />
@@ -309,7 +330,9 @@ export default function TextbookReader({ book, page, navigationId, onPageChange,
         </div>
         {busy && !error && <div className="reader-status" role="status"><LoaderCircle className="reader-spinner" size={25} /><strong>正在载入教材</strong><span>{loadPercent !== null ? `已载入 ${loadPercent}%` : '保留教材原有的公式与排版'}</span></div>}
         {error && <div className="reader-status reader-error" role="alert"><AlertCircle size={27} /><strong>教材没有打开</strong><span>{error}</span><button type="button" onClick={() => setRetry(value => value + 1)}><RotateCw size={15} />重新加载</button></div>}
-        {readerNotice && <div className="reader-notice" role="alert">{readerNotice}</div>}
+        {readerNotice && <div className="reader-notice" role={indexFailed || pageErrors[currentPage] ? 'alert' : 'status'}>
+          {readerNotice} {indexFailed && <button type="button" onClick={() => setIndexAttempt(n => n + 1)}>重试索引</button>}
+        </div>}
       </div>
     </section>
   );

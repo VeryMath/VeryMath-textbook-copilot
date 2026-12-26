@@ -7,6 +7,7 @@ import { createApiMiddleware, disposeAgent } from './api.mjs';
 import { initModelRuntime } from './agent.mjs';
 import { getStorageInfo, disposeReferenceExtractions } from './course-store.mjs';
 import { createLocalAccess } from './http-security.mjs';
+import { stopTextbookIndexes } from './textbook-index.mjs';
 
 const distPath = resolve(fileURLToPath(new URL('../dist/', import.meta.url)));
 const access = createLocalAccess();
@@ -86,6 +87,7 @@ function shutdown() {
   if (closing) return;
   closing = true;
   disposeAgent();
+  stopTextbookIndexes();
   disposeReferenceExtractions();
   server.close(() => { if (process.connected) process.disconnect(); });
   const timeout = setTimeout(() => { server.closeAllConnections(); process.exit(0); }, 4000);

@@ -71,6 +71,10 @@ export async function getCourseState(courseId: string, signal?: AbortSignal): Pr
   return { ...state, messages: state.messages.map(stopPreviousMessage) };
 }
 
+export function indexTextbook(courseId: string, signal: AbortSignal): Promise<{ totalPages: number; textPages: number }> {
+  return getJson(`${coursePath(courseId)}/text-index`, { method: 'POST', signal });
+}
+
 export async function saveCourseState(courseId: string, state: ReadingState, options: { keepalive?: boolean } = {}): Promise<void> {
   const body = JSON.stringify(state);
   if (options.keepalive && new TextEncoder().encode(body).length > 64 * 1024) {

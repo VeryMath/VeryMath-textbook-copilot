@@ -69,9 +69,26 @@ function imageCanvas(factory, image) {
   } finally { factory.destroy(target); }
 }
 
+async function writeIndex(pdf, out) {
+  if (pdf.numPages > 20000) throw new Error('教材超过 20000 页，请按卷导入。');
+  let textPages = 0, bytes = 0;
+  for (let number = 1; number <= pdf.numPages; number++) {
+    const page = await pdf.getPage(number);
+    const text = pageText((await page.getTextContent()).items);
+    page.cleanup();
+    if (!text) continue;
+    const length = Buffer.byteLength(text);
+    bytes += length;
+    if (length > 1024 * 1024 || bytes > 128 * 1024 * 1024) throw new Error('教材文字超出索引容量。');
+    await writeFile(resolve(out, number + '.txt'), text, { flag: 'wx', mode: 0o600 });
+    textPages++;
+  }
+  await writeFile(resolve(out, 'index.json'), JSON.stringify({ totalPages: pdf.numPages, textPages }), { flag: 'wx', mode: 0o600 });
+}
+
 async function main() {
   const { values } = parseArgs({ options: {
-    pdf: { type: 'string' }, out: { type: 'string' },
+    pdf: { type: 'string' }, out: { type: 'string' }, index: { type: 'boolean' },
     start: { type: 'string' }, end: { type: 'string' }, images: { type: 'string', default: 'all' }, help: { type: 'boolean' },
   } });
   if (values.help) {
@@ -95,6 +112,7 @@ async function main() {
     if (last > pdf.numPages) throw new Error('结束页超过教材的 ' + pdf.numPages + ' 页。');
     const out = resolve(values.out);
     await mkdir(out, { recursive: true, mode: 0o700 });
+    if (values.index) return await writeIndex(pdf, out);
     const outline = await outlineFor(pdf);
     const labels = await pdf.getPageLabels();
     const pages = [];
