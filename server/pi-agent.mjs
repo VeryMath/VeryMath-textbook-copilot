@@ -367,6 +367,7 @@ ${referenceInstructions}
 本次工具仅允许读取选定资料、所列 Skill 和本次文件。使用 read_file 读取文字与图片，write_file 保存内容，copy_file 复制模板或图片；所有相对读取路径以课程目录为基准，写入路径以 outputs 为基准。Skill 中涉及终端、脚本和外部程序的说明统一通过本次专用工具执行。当前没有通用终端、联网工具或自定义程序执行能力。
 教材仅使用 read_textbook_pages 读取，允许页码：${JSON.stringify(range)}。每次最多 30 页；images=none 获取文字，pages 获取原页图像，all 提取图片。selection 范围仅使用用户选文；none 范围只使用明确选定的资料。辅助资料通过 read_reference 按 ID 读取。
 本次过程文件目录：${taskDir}。本次成品目录：${JSON.stringify(outputDirectories)}。请在对应目录内保存成品，结果 JSON 的 url 指向成品在 outputs 下的相对路径。模板和图片通过 copy_file 复制，课件源码在本次过程目录内编写，ZIP 仅用 package_sources 或 extract_sources。当前工具不执行 LaTeX、视频编码或自定义程序。禁止修改历史成品、原教材、阅读记录、凭据和程序配置。
+页面的 outlineTitles 是 PDF 书签。若 headingUnconfirmed 为真，正文开头未匹配到书签标题，引用章名时优先采用书签并注明识别风险。书签不能代替原始正文。
 需要用户补充信息时直接在回答中提问。不要要求用户在当前界面执行不存在的交互。
 用户选定的 Skill：${skill ? `${skill.title}，${skill.path}。请先读取并使用它。` : '自由提问，可根据需要读取已配置的 Skill。'}
 ${slidesInstructions}

@@ -102,6 +102,19 @@ test('两本教材的读页流程', async t => {
     await assert.rejects(cachedPage(scan,488),{status:400});
     assert.equal(launched.length,before);
   });
+  await t.test('识别章首页时同时保留书签标题和原始 OCR，问答与预览一致', async () => {
+    const { cachedPage } = await import('../../server/textbook-pages.mjs');
+    const [entry] = await (await toolFor(scan,114))(114,114);
+    assert.equal(entry.source,'ocr');
+    assert.deepEqual(entry.outlineTitles,['第6章　逻辑斯谛回归与最大熵模型']);
+    const preview = await cachedPage(scan,114);
+    assert.deepEqual(preview.outlineTitles,entry.outlineTitles);
+    assert.equal(preview.text,entry.text);
+    if (!entry.text.slice(0,240).replace(/\s/g,'').includes('逻辑斯谛回归与最大熵模型')) {
+      assert.equal(preview.headingUnconfirmed,true);
+      assert.equal(entry.headingUnconfirmed,true);
+    }
+  });
   await t.test('阅读器空文本不能覆盖已有正文', async () => {
     const original = await readFile(join(native.path,'textbook/pages/46.txt'),'utf8');
     await store.savePage(native.book.id,46,original);

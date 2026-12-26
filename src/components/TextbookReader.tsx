@@ -354,7 +354,9 @@ export default function TextbookReader({ book, agentBusy, page, navigationId, on
         </div>}
         {!readerNotice && savedPage && <div className="reader-notice reader-extract">
           <details key={book.id + '-' + currentPage}>
-            <summary>第 {currentPage} 页 · {savedPage.source === 'ocr' ? '已保存 OCR 文字' : savedPage.source === 'structured' ? '已有结构化解析' : '已有文字'} · 查看正文</summary>
+            <summary>第 {currentPage} 页 · {savedPage.source === 'ocr' ? '已保存 OCR 文字' : savedPage.source === 'structured' ? '已有结构化解析' : '已有文字'} · {savedPage.headingUnconfirmed ? '标题待核对 · ' : ''}查看正文</summary>
+            {savedPage.outlineTitles && <p>PDF 书签　<strong>{savedPage.outlineTitles.join('、')}</strong></p>}
+            {savedPage.headingUnconfirmed && <p>识别文字开头未匹配到书签标题。请以原页为准。</p>}
             <p>文字来自本机缓存，公式和关键数字请结合原页核对。</p>
             <pre>{savedPage.text}</pre>
           </details>

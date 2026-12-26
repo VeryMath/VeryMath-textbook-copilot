@@ -51,13 +51,37 @@ async function pageFromDisk(root, cache, index, page, signal) {
   if (legacy?.trim()) return { page, text: legacy, source: 'legacy' };
 }
 
+const compactTitle = value => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+async function attachOutlineTitles(root, pages, signal) {
+  if (!pages.some(item => item.source === 'ocr')) return;
+  const raw = await existingFile(root, resolve(root,'textbook/outline.json'), signal);
+  if (raw === undefined) return;
+  const outline = JSON.parse(raw);
+  for (const item of pages) {
+    if (item.source !== 'ocr') continue;
+    const titles = outline.filter(entry => entry.page === item.page && typeof entry.title === 'string')
+      .map(entry => entry.title.trim()).filter(Boolean);
+    if (!titles.length) continue;
+    const head = compactTitle(item.text.slice(0,240));
+    item.outlineTitles = titles;
+    item.headingUnconfirmed = !titles.some(title => {
+      const key = compactTitle(title.replace(/^第\s*[\d一二三四五六七八九十百零〇两]+\s*[章节篇]/u, ''));
+      return key && head.includes(key);
+    });
+  }
+}
+
 export async function cachedPage(context, page, signal = new AbortController().signal) {
   if (!Number.isSafeInteger(page) || page < 1 || (context.totalPages && page > context.totalPages)) {
     throw Object.assign(new Error('页码超出教材范围。'), {status:400});
   }
   const {cache,index} = await textbookStorage(context);
   const item = await pageFromDisk(context.courseDir, cache, index, page, signal);
-  return item ? {page,source:item.source,text:item.text} : {page,source:'unread',text:''};
+  if (!item) return {page,source:'unread',text:''};
+  const result = {page,source:item.source,text:item.text};
+  await attachOutlineTitles(context.courseDir, [result], signal);
+  return result;
 }
 
 async function saveExtracted(root, cache, entry, signal) {
@@ -94,7 +118,10 @@ export async function readTextbookPages(context, params, signal = new AbortContr
   const { pdf, cache, index } = await textbookStorage(context);
   const pages = [];
   for (let p = start; p <= end; p++) pages.push(await pageFromDisk(root, cache, index, p, signal));
-  if (images === 'none' && pages.every(Boolean)) return { start, end, totalPages, pages };
+  if (images === 'none' && pages.every(Boolean)) {
+    await attachOutlineTitles(root, pages, signal);
+    return { start, end, totalPages, pages };
+  }
   const parent = await checkPath(root, taskDir ?? resolve(root, 'textbook'));
   const out = await mkdtemp(resolve(parent, '.read-'));
   let keep = false;
@@ -126,6 +153,7 @@ export async function readTextbookPages(context, params, signal = new AbortContr
       if (images !== 'none') Object.assign(pages[i], { preview: item.preview, images: item.images, notes: item.notes });
     }
     signal.throwIfAborted();
+    await attachOutlineTitles(root,pages,signal);
     keep = Boolean(taskDir && images !== 'none');
     return { start, end, totalPages: source.totalPages, pages, ...(keep ? { directory: out } : {}) };
   } finally {
