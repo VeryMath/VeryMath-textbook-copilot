@@ -22,13 +22,21 @@ jobs:
       - run: npm run desktop:dist:win
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      - name: Check bundled runtime
+      - name: Install and check the Windows package
         shell: pwsh
+        timeout-minutes: 5
         run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $setup = (Resolve-Path "release/VeryMath-$version-windows-x64-setup.exe").Path
+          $destination = Join-Path $env:RUNNER_TEMP 'VeryMath'
+          $install = Start-Process -FilePath $setup -ArgumentList '/S', "/D=$destination" -PassThru -Wait
+          if ($install.ExitCode -ne 0) { throw "Installation failed with code $($install.ExitCode)" }
           $env:ELECTRON_RUN_AS_NODE = '1'
-          $app = Resolve-Path 'release/win-unpacked/VeryMath.exe'
-          & $app --version | Out-Host
-          if ($LASTEXITCODE -ne 0) { throw 'Bundled Node.js failed to start' }
+          $app = (Resolve-Path (Join-Path $destination 'VeryMath.exe')).Path
+          & $app (Resolve-Path 'tests/desktop/installed.mjs').Path | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw 'Installed application checks failed' }
+          Get-FileHash -LiteralPath $setup -Algorithm SHA256 | Format-List
+          Get-AuthenticodeSignature -LiteralPath $setup | Select-Object Status
       - uses: actions/upload-artifact@v4
         with:
           name: VeryMath-windows-x64
