@@ -36,6 +36,22 @@ export interface IndexState {phase:'idle'|'indexing'|'ready'|'error'; page?:numb
 export function bookSearchStatus(id:string,signal:AbortSignal):Promise<IndexState>{
   return getJson(`${coursePath(id)}/search`,{signal});
 }
+
+export type FormulaRegion = {x:number;y:number;width:number;height:number};
+export type FormulaRecord = {
+  id:string;page:number;draft:string;latex:string|null;complete:boolean;revision:number;
+  preview?:string;rect:FormulaRegion;
+};
+export const formulaImageUrl=(courseId:string,id:string)=>coursePath(courseId)+'/formulas/'+encodeURIComponent(id)+'/image';
+export function listFormulas(courseId:string,page:number,signal:AbortSignal):Promise<FormulaRecord[]> {
+  return getJson(coursePath(courseId)+'/formulas?page='+page,{signal});
+}
+export function readFormula(courseId:string,page:number,rect:FormulaRegion,signal:AbortSignal):Promise<FormulaRecord> {
+  return getJson(coursePath(courseId)+'/formulas',{method:'POST',...jsonBody({page,rect}),signal});
+}
+export function confirmFormula(courseId:string,record:FormulaRecord,latex:string|null):Promise<FormulaRecord> {
+  return getJson(coursePath(courseId)+'/formulas/'+record.id,{method:'PUT',...jsonBody({latex,revision:record.revision})});
+}
 export function searchBook(id:string,query:string,signal:AbortSignal):Promise<{hits:Passage[];progress:IndexState}>{
   return getJson(`${coursePath(id)}/search`,{method:'POST',...jsonBody({query}),signal});
 }

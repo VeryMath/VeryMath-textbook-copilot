@@ -8,6 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { resolve, relative, dirname, extname, sep } from 'node:path';
 import { checkPath, inside, cleanEnvironment } from './course-files.mjs';
 import { readTextbookPages } from './textbook-pages.mjs';
+import { withConfirmedFormulas } from './learning/formulas.mjs';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -120,7 +121,9 @@ export async function createPiTools(context) {
       if (!range || params.start < range.start || params.end > range.end) fail('页码超出本次选定的教材范围。');
       context.trace?.readPages(params.start, params.end, params.images);
       taskSignal?.throwIfAborted();
-      return response(await readTextbookPages({ ...context, courseDir }, params, taskSignal, taskDir));
+      const result=await readTextbookPages({ ...context, courseDir },params,taskSignal,taskDir);
+      result.pages=await withConfirmedFormulas(context,result.pages);
+      return response(result);
     }),
     tool('read_reference', '读取本次选定辅助资料的正文。PDF 可指定页码；图片通过 read_file 查看。', Type.Object({
       id: Type.String(), start: Type.Optional(Type.Integer({ minimum: 1 })), end: Type.Optional(Type.Integer({ minimum: 1 })),

@@ -7,6 +7,7 @@ import 'pdfjs-dist/web/pdf_viewer.css';
 import type { Book, Chapter } from '../lib/types';
 import { getCachedPage, indexTextbook, recognizePage, type CachedPage } from '../lib/storage';
 import './textbook-reader.css';
+import FormulaReview from './FormulaReview';
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -75,6 +76,7 @@ export default function TextbookReader({ book, agentBusy, page, navigationId, on
   const [loadPercent, setLoadPercent] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [textNote, setTextNote] = useState('');
+  const [showFormulas,setShowFormulas]=useState(false);
   const [scan, setScan] = useState<{bookId:string;page:number}>();
   const [preview, setPreview] = useState<CachedPage & {bookId:string}>();
   const [recognizing, setRecognizing] = useState(false);
@@ -359,10 +361,13 @@ export default function TextbookReader({ book, agentBusy, page, navigationId, on
           <button type="button" className="reader-icon-button" aria-label="放大教材" title="放大" disabled={!viewerReady || displayScale >= 3} onClick={() => setZoom(Math.min(3, displayScale + 0.15))}><Plus size={16} /></button>
           <span className="reader-toolbar-divider" />
           <button type="button" className={`reader-fit-button${zoom === null ? ' is-active' : ''}`} title="适合宽度" aria-label="适合宽度" disabled={!viewerReady} onClick={() => setZoom(null)}><Maximize size={15} /><span>适合宽度</span></button>
+          <button type="button" className="reader-fit-button" aria-pressed={showFormulas} disabled={!viewerReady} onClick={()=>setShowFormulas(v=>!v)}>公式校对</button>
           <a className="reader-icon-button reader-open-link" href={`${book.url}#page=${currentPage}`} target="_blank" rel="noreferrer" title="在新窗口打开原 PDF" aria-label="在新窗口打开原 PDF"><ExternalLink size={15} /></a>
         </div>
       </div>
       <div className="reader-view-area">
+        {showFormulas && <FormulaReview key={book.id+'-'+currentPage} bookId={book.id} page={currentPage} pages={pagesRef}
+          close={()=>setShowFormulas(false)} quote={text=>{onSelectionChange(text,{start:currentPage,end:currentPage});setShowFormulas(false);}}/>}
         <div className="reader-viewport" ref={viewportRef} tabIndex={0} aria-label="连续滚动教材" onPointerUp={captureSelection} onKeyUp={captureSelection}>
           <div className="reader-pages pdfViewer" ref={pagesRef} />
         </div>

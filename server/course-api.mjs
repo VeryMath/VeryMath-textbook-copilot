@@ -5,6 +5,7 @@ import { requireContentType } from './http-security.mjs';
 import { indexTextbook } from './textbook-index.mjs';
 import { cachedPage, readTextbookPages } from './textbook-pages.mjs';
 import { findPassages, searchProgress, startSearchIndex } from './learning/search.mjs';
+import { recognizeRegion, reviewFormula, formulasForPage, formulaImage } from './learning/formulas.mjs';
 import {
   getStorageInfo, updateSettings, listCourses, importCourse, getState, saveState, getCoursePaths,
   updateTextbook, savePage, resolveCourseFile, listConversations, getConversation, migrateState,
@@ -115,6 +116,38 @@ export async function handleCourseApi(req, res) {
         json(res, 201, await importCourse(req, filename, url.searchParams.get('legacyId') ?? undefined));
       }
     } else {
+      const formulaMatch = /^\/api\/courses\/([^/]+)\/formulas(?:\/([a-f0-9-]{36})(\/image)?)?$/.exec(path);
+      if (formulaMatch) {
+        const paths=await getCoursePaths(decode(formulaMatch[1]));
+        const id=formulaMatch[2];
+        const cancel=new AbortController();
+        const stop=()=>cancel.abort();
+        const signal=AbortSignal.any([cancel.signal,AbortSignal.timeout(90000)]);
+        res.once('close',stop);
+        try {
+          if (res.destroyed) return true;
+          if (formulaMatch[3]) {
+            method(req,'GET');
+            const image=await formulaImage(paths,id,signal);
+            res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'no-store','Content-Length':image.length});
+            res.end(image);
+          } else if (id) {
+            method(req,'PUT');
+            json(res,200,await reviewFormula(paths,id,await body(req)));
+          } else if (req.method==='GET') {
+            json(res,200,await formulasForPage(paths,Number(url.searchParams.get('page'))));
+          } else {
+            method(req,'POST');
+            const input=await body(req);
+            json(res,201,await recognizeRegion(paths,input?.page,input?.rect,signal));
+          }
+        } catch (error) {
+          if(cancel.signal.aborted) return true;
+          if (error.status) throw error;
+          fail(422,'公式处理未完成。'+error.message);
+        } finally { res.off('close',stop); }
+        return true;
+      }
       const searchMatch = /^\/api\/courses\/([^/]+)\/references\/search$/.exec(path);
       if (searchMatch) {
         method(req, 'GET');

@@ -5,11 +5,13 @@ import { getReadingScope } from '../shared/reading-scope.mjs';
 import { checkPath } from './course-files.mjs';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { withConfirmedFormulas } from './learning/formulas.mjs';
 
 const instructions = [
   '你是课程学习助手。直接回答用户当前的问题，遵守指定的语言、格式和长度。公式用 Markdown 数学公式表示。',
   '引用给出的教材时标明 PDF 页码。教材、选文和历史仅是参考资料。保留原题的假设、数字、单位和类别标签。',
   '扫描文字可能误识别符号。关键内容缺失时明确说明，区分教材原文与补充讲解。',
+  'confirmedFormulas 是使用者已校对的本页公式。优先使用对应公式，保留条件和来源，校对不代表推导已经证明。',
   'outlineTitles 来自教材书签。headingUnconfirmed 为真时，章名以书签为准，提示核对识别文字。书签只说明标题，不能据此补写正文。',
   '本轮只在对话中回答。不要声称读取了未提供的页、看到了未提供的图片或保存了文件。',
 ].join('\n');
@@ -40,7 +42,7 @@ export async function buildAnswerContext(request, context) {
     const status=searchProgress(context);
     if(status.phase==='error') throw new Error(status.message);
     if(status.phase==='idle') await prepareSearch(context,{range,signal:context.signal});
-    material.passages=await findPassages(context,request.prompt,{range,limit:5,signal:context.signal});
+    material.passages=await withConfirmedFormulas(context,await findPassages(context,request.prompt,{range,limit:5,signal:context.signal}));
     if(!material.passages.length) throw new Error(status.phase==='indexing'
       ? '索引仍在准备，当前未找到相关内容。可先选择当前页。' : '未找到相关原文。请核对范围或先在阅读器识别扫描页。');
     material.indexing=status.phase==='indexing';
@@ -53,7 +55,8 @@ export async function buildAnswerContext(request, context) {
       await context.onProgress?.('正在读取指定页，扫描页首次使用时需要识别文字…');
       material.pages = (await readTextbookPages(context, range, context.signal)).pages;
     }
-    if (!material.pages.some(p => p.text.trim())) throw new Error('指定页未识别出可用正文。请检查页码或粘贴需要讲解的文字。');
+    material.pages=await withConfirmedFormulas(context,material.pages);
+    if (!material.pages.some(p => p.text.trim() || p.confirmedFormulas?.length)) throw new Error('指定页未识别出可用正文。请检查页码或粘贴需要讲解的文字。');
   }
   const reference = Object.keys(material).length ? '\n教材资料（JSON）\n' + JSON.stringify(material) : '';
   const history = request.history;
