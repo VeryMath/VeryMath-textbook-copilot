@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Book, PersonalSettings, ReadingState } from './types';
 import { getCourses, getCourseState, getStorageInfo, migrateBrowserData, saveCourseState, updateSettings } from './storage';
+import { persistDelay } from './save-schedule';
 
 type Snapshot = { bookId: string; state: ReadingState };
 const describe = (error: unknown) => error instanceof Error ? error.message : '暂时无法保存，请重试。';
@@ -20,6 +21,7 @@ export function useCourseWorkspace() {
   const settingsCount = useRef(0);
   const failedSettings = useRef<Partial<PersonalSettings> | null>(null);
   const [switching, setSwitching] = useState(false);
+  const pendingSince = useRef(0);
   const saveQueue = useRef(Promise.resolve());
   const preferenceQueue = useRef(Promise.resolve());
   const transition = useRef(false);
@@ -104,7 +106,16 @@ export function useCourseWorkspace() {
   useEffect(() => {
     if (!snapshot) return;
     setPending(true);
-    const timer = window.setTimeout(() => { void save(snapshot).catch(() => {}); }, 200);
+    const now = Date.now();
+    if (!pendingSince.current) pendingSince.current = now;
+    // 思考/回答是逐字流式到达的，每次更新都会重置防抖计时器；只靠尾部防抖会让连续输出期间一直不落盘，刷新或断流就丢掉已生成的内容。这里加一个最长等待，到点强制保存当前快照。
+    const delay = persistDelay(pendingSince.current, now);
+    if (delay === 0) {
+      pendingSince.current = 0;
+      void save(snapshot).catch(() => {});
+      return;
+    }
+    const timer = window.setTimeout(() => { pendingSince.current = 0; void save(snapshot).catch(() => {}); }, delay);
     return () => clearTimeout(timer);
   }, [snapshot, save]);
 
