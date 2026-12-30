@@ -115,7 +115,9 @@ export async function saveCourseState(courseId: string, state: ReadingState, opt
   if (options.keepalive && new TextEncoder().encode(body).length > 64 * 1024) {
     throw new Error('当前对话较长，无法在关闭页面时补存。请保持页面打开，等待“已保存”后再离开。');
   }
-  await request(`${coursePath(courseId)}/state`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body, keepalive: options.keepalive });
+  const response = await request(`${coursePath(courseId)}/state`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body, keepalive: options.keepalive });
+  // 服务端保存后会回一份完整课程状态；这里必须把响应体读完释放连接，否则流式输出期间周期性保存会把浏览器的同源连接占满。
+  await response.arrayBuffer().catch(() => undefined);
 }
 
 export function updateSettings(patch: Partial<PersonalSettings>): Promise<PersonalSettings> {
